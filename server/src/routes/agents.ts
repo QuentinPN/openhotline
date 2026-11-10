@@ -6,13 +6,10 @@ import { pool } from '../db.js';
 import { parseId } from '../ids.js';
 import { realtime } from '../realtime.js';
 import { clearMfa } from '../mfa.js';
+import { PASSWORD_ERROR, validPassword } from '../password.js';
 import { confirmPassword, hashPassword, randomSecret } from './auth.js';
 
 const RESERVED = new Set(['ovh', 'admin-api', 's']);
-
-/** Règle commune des mots de passe (création, changement, réactivation). */
-const PASSWORD_ERROR = 'Mot de passe de 8 caractères minimum';
-const validPassword = (v: unknown) => String(v ?? '').length >= 8;
 
 /** Condition SQL « un autre administrateur actif existe » (paramètre $1 = agent concerné). */
 const OTHER_ACTIVE_ADMIN = 'EXISTS (SELECT 1 FROM agents WHERE is_admin AND active AND id <> $1)';
