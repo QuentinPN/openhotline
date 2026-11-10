@@ -118,7 +118,7 @@ Couplages clés : `M-LIVE` pilote la disponibilité (`busyAgents`, `waiting()`),
 **États** (encodés par `answered` et `inMessage`) : ABSENT (pas dans la map) ; WAITING (inbound, `!answered`, `!inMessage`) ; MESSAGE (`inMessage`) ; ANSWERED (`answered`). Les appels sortants sont `answered=false` jusqu'à DialEnd ANSWER et ne comptent pas dans `waiting()`.
 
 **Invariants.**
-- INV-LIVE-1 : toute entrée est supprimée par un Hangup, ou par `reconcile()` après reconnexion AMI (uniquement si Asterisk répond « No such channel » ; une erreur de transport ne termine rien). Pas de TTL. Après un redémarrage de l'API, `live` est reconstruit par `CoreShowChannels` (`restoreChannel`).
+- INV-LIVE-1 : toute entrée est supprimée par un Hangup, ou par `reconcile()` après reconnexion AMI (uniquement si Asterisk répond « No such channel » ; une erreur de transport ne termine rien). Un `finalize()` échoué (erreur DB) est mémorisé (`finalizeFailed`) et retenté toutes les 5 min (`retryFinalize()`, via la file) ; ce timer n'appelle pas `reconcile()`, qui reste lié à la reconnexion AMI. Pas de TTL. Après un redémarrage de l'API, `live` est reconstruit par `CoreShowChannels` (`restoreChannel`).
 - INV-LIVE-2 : `live` ⊆ appels dont `calls.ended_at IS NULL` (cohérence mémoire/base). Appliqué (B20) : `finalize()` clôt la ligne avant `live.delete` ; DialEnd annule son changement mémoire si l'UPDATE échoue.
 - INV-LIVE-3 : `handle()` traite les événements d'un même linkedid dans l'ordre de réception. Garanti (issue #1) : tout événement AMI et tout `reconcile()` passent par la file `enqueue()` (promesse chaînée, une tâche à la fois, tous linkedid confondus) ; une tâche en erreur est journalisée sans bloquer la suivante.
 - INV-LIVE-4 : un agent est occupé ssi une entrée `(answered || outbound) && agentId` existe ou `inWrapUp` (`busyAgents`). `agentId` désigne le détenteur courant : après un transfert (B37), occupation et après-appel suivent le destinataire (`transferTo()`). Appliqué (B19) : l'agent est résolu avant de poser `answered`, un appel sortant l'occupe dès la composition, et `finalize()` n'enlève l'entrée qu'après les `await` (pas de trou avant l'après-appel).
@@ -156,7 +156,7 @@ Annexes : `afterHours` (purge 60 s, correct) ; `yielding` (ensemble porté par `
 **Invariants.**
 - INV-AMI-1 : un seul socket actif ; `pending` vidé à la fermeture.
 - INV-AMI-2 : toute action AMI aboutit ou échoue en temps borné. Appliqué (issue #1) : `action()` se résout en `{Response:'Error', Message:'timeout'}` après 10 s (`actionTimeoutMs`) et retire l'entrée de `pending`, pour que la file de `CallTracker` ne reste pas bloquée.
-- INV-AMI-3 : après (re)connexion, l'état suivi par les consommateurs est réconcilié avec Asterisk. Appliqué pour `CallTracker` (`reconcile()` puis `CoreShowChannels`, B10) et `syncAgentsToAsterisk`.
+- INV-AMI-3 : après (re)connexion, l'état suivi par les consommateurs est réconcilié avec Asterisk. Appliqué pour `CallTracker` (`reconcile()` puis `CoreShowChannels`, B10, reconnexion uniquement ; les `finalize()` échoués sont en plus retentés toutes les 5 min) et `syncAgentsToAsterisk`.
 
 | De | Déclencheur | Vers | Code |
 |---|---|---|---|

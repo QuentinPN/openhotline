@@ -30,6 +30,9 @@ type LiveCall = {
 /** Délais (ms) des nouvelles vérifications du message vocal si le fichier n'est pas encore là */
 const VOICEMAIL_RETRY_MS = [5_000, 20_000];
 
+/** Intervalle de la nouvelle tentative des fins d'appel dont l'écriture en base a échoué (l'appel resterait suivi sinon) */
+const FINALIZE_RETRY_MS = 5 * 60_000;
+
 /** "PJSIP/alice-0000001a" -> "alice" */
 const endpointOf = (channel = '') => /^PJSIP\/(.+)-[0-9a-f]+$/.exec(channel)?.[1] ?? null;
 
@@ -47,6 +50,9 @@ export class CallTracker {
   private restoring: Set<string> | null = null;
   /** Appels arrivés hors horaires (signalés par /internal/route, parfois avant leur création). */
   private afterHours = new Set<string>();
+  /** Appels dont finalize a échoué (erreur DB) : retentés périodiquement tant qu'ils sont dans `live`. */
+  private finalizeFailed = new Set<string>();
+  private retryTimer?: NodeJS.Timeout;
 
   constructor(private ami: AmiClient) {}
 
@@ -59,6 +65,14 @@ export class CallTracker {
     });
     // Après une coupure AMI, des Hangup ont pu être manqués : on resynchronise les appels en cours
     this.ami.on('connected', () => this.enqueue(() => this.reconcile(), { event: 'reconcile' }));
+    // Un finalize échoué (erreur DB) laisse l'appel dans `live` : on le retente périodiquement, via la file
+    // (pas de reconcile ici : `call.channel` n'est pas mis à jour après un transfert, un appel en cours serait terminé à tort)
+    this.retryTimer = setInterval(() => this.enqueue(() => this.retryFinalize(), { event: 'finalize-retry' }), FINALIZE_RETRY_MS);
+    this.retryTimer.unref();
+  }
+
+  stop() {
+    clearInterval(this.retryTimer);
   }
 
   private enqueue(task: () => Promise<void>, ctx: Record<string, unknown>) {
@@ -80,6 +94,15 @@ export class CallTracker {
         log.warn('Appel fantôme terminé après reconnexion AMI', { linkedid, callId: call.id });
         await this.finalize(linkedid, call);
       }
+    }
+  }
+
+  /** Retente les finalize échoués pour les appels encore suivis (l'UPDATE de fin est rejouable sans effet de bord). */
+  private async retryFinalize() {
+    for (const linkedid of [...this.finalizeFailed]) {
+      const call = this.live.get(linkedid);
+      if (call) await this.finalize(linkedid, call); // en cas d'échec, reste dans finalizeFailed
+      this.finalizeFailed.delete(linkedid);
     }
   }
 
@@ -263,8 +286,14 @@ export class CallTracker {
     log.info('Fin d’appel', { linkedid, callId: call.id, answered: call.answered, cause: e.Cause, causeText: e['Cause-txt'] });
     // Tout ce qui est asynchrone passe avant le retrait de `live` : l'agent reste « occupé » sans trou,
     // et si la base échoue l'appel reste suivi (repris à la reconnexion AMI) au lieu d'être perdu
-    const wrapUp = call.answered && call.agentId ? (await getSettings()).wrapUpSeconds : 0;
-    await this.closeRow(call.id);
+    let wrapUp = 0;
+    try {
+      if (call.answered && call.agentId) wrapUp = (await getSettings()).wrapUpSeconds;
+      await this.closeRow(call.id);
+    } catch (err) {
+      this.finalizeFailed.add(linkedid); // retenté par le timer (retryFinalize)
+      throw err;
+    }
     this.live.delete(linkedid);
     this.yielding.delete(linkedid);
     // Temps après appel : l'agent ne sonne pas tout de suite, le temps de finir sa note

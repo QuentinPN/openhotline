@@ -4,6 +4,9 @@ import { moduleLog } from './log.js';
 
 const log = moduleLog('ami');
 
+/** Intervalle des Ping de vérification de la connexion */
+const PING_INTERVAL_MS = 30_000;
+
 export type AmiMessage = Record<string, string>;
 
 /**
@@ -15,6 +18,7 @@ export class AmiClient extends EventEmitter {
   private buffer = '';
   private actionId = 0;
   private pending = new Map<string, (msg: AmiMessage) => void>();
+  private pingTimer?: NodeJS.Timeout;
   connected = false;
 
   constructor(private opts: { host: string; port: number; user: string; password: string; actionTimeoutMs?: number }) {
@@ -25,6 +29,7 @@ export class AmiClient extends EventEmitter {
     const socket = net.connect(this.opts.port, this.opts.host);
     this.socket = socket;
     socket.setEncoding('utf8');
+    socket.setKeepAlive(true, 30_000);
     socket.on('connect', async () => {
       const res = await this.action({ Action: 'Login', Username: this.opts.user, Secret: this.opts.password });
       if (res.Response !== 'Success') {
@@ -33,12 +38,21 @@ export class AmiClient extends EventEmitter {
         return;
       }
       this.connected = true;
+      // Socket demi-ouverte (pas de « close ») : un Ping sans réponse détruit la socket, ce qui déclenche la reconnexion
+      this.pingTimer = setInterval(async () => {
+        const pong = await this.action({ Action: 'Ping' });
+        if (pong.Response !== 'Success' && !socket.destroyed) {
+          log.warn('Asterisk ne répond plus au Ping, connexion fermée', { reason: pong.Message });
+          socket.destroy();
+        }
+      }, PING_INTERVAL_MS);
       log.info('Connecté à Asterisk');
       this.emit('connected');
     });
     socket.on('data', (chunk: string) => this.onData(chunk));
     socket.on('error', (err) => log.warn('Erreur de connexion à Asterisk', { error: err.message }));
     socket.on('close', () => {
+      clearInterval(this.pingTimer);
       if (this.connected) {
         log.error('Connexion à Asterisk perdue, nouvelle tentative dans 3 s');
         this.emit('disconnected');

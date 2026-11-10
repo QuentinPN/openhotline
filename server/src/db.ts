@@ -1,8 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { config } from './config.js';
+import { moduleLog } from './log.js';
 
-export const pool = new pg.Pool({ connectionString: config.databaseUrl });
+export const pool = new pg.Pool({
+  connectionString: config.databaseUrl,
+  connectionTimeoutMillis: 5000, // base injoignable : erreur au bout de 5 s au lieu d'attendre indéfiniment (/health, requêtes)
+});
+// Erreur sur un client inactif (ex. redémarrage de PostgreSQL) : sans écouteur, elle ferait planter le processus
+pool.on('error', (err) => moduleLog('db').error('Erreur sur une connexion PostgreSQL inactive', { error: err.message }));
 
 export async function migrate() {
   const sql = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
