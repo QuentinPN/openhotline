@@ -236,13 +236,14 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
     return call;
   });
 
-  /** Appel manqué : "c'est rappelé" (ou annulation). */
-  app.post<{ Params: { id: string } }>('/calls/:id/callback', async (req) => {
+  /** Appel manqué : « c'est rappelé » (done=true, défaut) ou annulation (done=false) ; idempotent. */
+  app.post<{ Params: { id: string }; Body: { done?: boolean } | undefined }>('/calls/:id/callback', async (req) => {
+    const done = req.body?.done !== false;
     await pool.query(
-      `UPDATE calls SET callback_by = CASE WHEN callback_at IS NULL THEN $2::int END,
-                        callback_at = CASE WHEN callback_at IS NULL THEN now() END
+      `UPDATE calls SET callback_by = CASE WHEN $3::boolean THEN COALESCE(callback_by, $2::int) END,
+                        callback_at = CASE WHEN $3::boolean THEN COALESCE(callback_at, now()) END
        WHERE id = $1`,
-      [req.params.id, req.user.id],
+      [req.params.id, req.user.id, done],
     );
     const call = await getCall(Number(req.params.id));
     realtime.broadcast('call', call);

@@ -81,6 +81,15 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     return () => window.removeEventListener('openhotline-claim', claim);
   }, [phone.registered]);
 
+  // Fin d'appel (et pas au démarrage, où l'appel décroché depuis la notification n'est pas encore là) :
+  // l'appli Android cesse de s'afficher par-dessus l'écran verrouillé
+  const inCall = !!phone.call;
+  const wasInCall = useRef(false);
+  useEffect(() => {
+    if (wasInCall.current && !inCall) android?.onCallEnded?.();
+    wasInCall.current = inCall;
+  }, [inCall]);
+
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(''), 6000);
@@ -91,10 +100,10 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const loadAgents = useCallback(() => api<Agent[]>('/agents').then(setAgents).catch(() => {}), []);
   const loadStats = useCallback(() => api<Stats>('/calls/stats').then(setStats).catch(() => {}), []);
 
-  useEffect(() => {
+  // Chargé au démarrage puis à chaque reconnexion temps réel (rattrape les événements manqués)
+  const loadAll = useCallback(() => {
     void loadAgents();
     void loadStats();
-    logger.info('Appli démarrée', { agent: me.username, version: '0.5' });
     api<HotlineSettings>('/settings')
       .then((s) => {
         setCategories(s.categories);
@@ -105,6 +114,13 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     api<Call[]>('/calls/live')
       .then((calls) => setLiveCalls(Object.fromEntries(calls.map((c) => [c.id, c]))))
       .catch(() => {});
+    setContactsVersion((v) => v + 1);
+  }, [loadAgents, loadStats]);
+
+  useEffect(() => {
+    logger.info('Appli démarrée', { agent: me.username, version: '0.5' });
+    // Sans attendre le temps réel (qui peut être coupé) : rechargé aussi à chaque (re)connexion
+    loadAll();
 
     return connectRealtime(
       session.token,
@@ -136,8 +152,9 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
         }
       },
       setOnline,
+      loadAll,
     );
-  }, [session.token, loadAgents, loadStats]);
+  }, [session.token, loadStats, loadAll]);
 
   // --- Sonnerie + notification système à l'arrivée d'un appel
   const incoming = phone.call?.state === 'incoming';

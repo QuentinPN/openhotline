@@ -9,6 +9,7 @@ import {
   Web,
 } from 'sip.js';
 import type { SipConfig } from './api';
+import { createBackoff } from './backoff';
 import { toDialable } from './format';
 import { logger } from './logger';
 
@@ -42,6 +43,8 @@ export class Softphone {
   private audio = new Audio();
   private state: PhoneState = { registered: false, call: null, error: null };
   private stopped = false;
+  private backoff = createBackoff();
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private cfg: SipConfig, private onChange: (s: PhoneState) => void) {
     this.audio.autoplay = true;
@@ -60,12 +63,16 @@ export class Softphone {
         onInvite: (inv) => this.onInvite(inv),
         onConnect: () => {
           logger.info('Connecté au serveur téléphonique', { wsUrl: cfg.wsUrl });
-          void this.registerer.register().catch((e) => logger.error('Inscription à la ligne refusée', { error: String(e) }));
+          this.backoff.reset();
+          // Après une reconnexion le Registerer peut déjà être « Registered » et ne rien réémettre : on se fie à l'acceptation du REGISTER
+          void this.registerer
+            .register({ requestDelegate: { onAccept: () => this.set({ registered: true }) } })
+            .catch((e) => logger.error('Inscription à la ligne refusée', { error: String(e) }));
         },
         onDisconnect: (error) => {
-          logger.warn('Déconnecté du serveur téléphonique, reconnexion dans 3 s', { error: error ? String(error) : undefined });
+          logger.warn('Déconnecté du serveur téléphonique, reconnexion…', { error: error ? String(error) : undefined });
           this.set({ registered: false });
-          if (!this.stopped) setTimeout(() => this.ua.reconnect().catch(() => {}), 3000);
+          this.scheduleReconnect();
         },
       },
     });
@@ -82,12 +89,22 @@ export class Softphone {
     } catch (e) {
       logger.error('Serveur téléphonique injoignable', { wsUrl: this.cfg.wsUrl, error: String(e) });
       this.set({ error: 'Serveur téléphonique injoignable' });
-      setTimeout(() => !this.stopped && this.ua.reconnect().catch(() => {}), 3000);
+      this.scheduleReconnect();
     }
+  }
+
+  /** Nouvelle tentative de connexion avec délai croissant, jusqu'au succès (ou à l'arrêt). */
+  private scheduleReconnect() {
+    if (this.stopped || this.retryTimer) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (!this.stopped) this.ua.reconnect().catch(() => this.scheduleReconnect());
+    }, this.backoff.next());
   }
 
   async stop() {
     this.stopped = true;
+    clearTimeout(this.retryTimer);
     await this.registerer.unregister().catch(() => {});
     await this.ua.stop();
   }
@@ -110,7 +127,8 @@ export class Softphone {
   }
 
   async answer() {
-    if (this.session instanceof Invitation && this.state.call?.state === 'incoming') {
+    // Sans effet si déjà décroché (double clic, F9 répété, prise depuis Android)
+    if (this.session instanceof Invitation && this.session.state === SessionState.Initial && this.state.call?.state === 'incoming') {
       logger.info('Décroché', { number: this.state.call.number });
       try {
         await this.session.accept({ sessionDescriptionHandlerOptions: { constraints: { audio: true, video: false } } });

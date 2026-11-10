@@ -29,7 +29,19 @@ public class IncomingCallActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         current = new WeakReference<>(this);
-        String linkedId = getIntent().getStringExtra(MainActivity.EXTRA_CLAIM);
+        bind(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        bind(intent); // nouvel appel : on réaffiche l'appelant et on vise le bon appel
+    }
+
+    /** Construit l'écran pour l'appel décrit par l'intent. */
+    private void bind(Intent intent) {
+        final String linkedId = intent.getStringExtra(MainActivity.EXTRA_CLAIM);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -39,8 +51,8 @@ public class IncomingCallActivity extends Activity {
         root.setPadding(pad, dp(96), pad, dp(64));
 
         root.addView(text("Appel hotline", 16, 0xCCFFFFFF));
-        root.addView(text(getIntent().getStringExtra(EXTRA_CALLER), 32, Color.WHITE));
-        root.addView(text(getIntent().getStringExtra(EXTRA_DETAIL), 16, 0xCCFFFFFF));
+        root.addView(text(intent.getStringExtra(EXTRA_CALLER), 32, Color.WHITE));
+        root.addView(text(intent.getStringExtra(EXTRA_DETAIL), 16, 0xCCFFFFFF));
 
         LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(1, 0, 1f);
         root.addView(new TextView(this), spacer);

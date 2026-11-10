@@ -239,7 +239,9 @@ public class CallService extends Service {
         AppLog.flush();
         stopped = true;
         handler.removeCallbacksAndMessages(null);
-        if (socket != null) socket.close(1000, "stop");
+        WebSocket old = socket;
+        socket = null; // les callbacks de cette connexion seront ignorés (pas de notification fantôme)
+        if (old != null) old.close(1000, "stop");
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
         CallNotifications.cancelIncoming(this);
         super.onDestroy();

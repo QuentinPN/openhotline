@@ -28,6 +28,16 @@ class Realtime {
     this.broadcastPresence();
   }
 
+  /** Ferme toutes les connexions d'un agent (désactivé) et oublie sa présence / son temps après appel. */
+  disconnectAgent(agentId: number) {
+    const set = this.sockets.get(agentId);
+    this.sockets.delete(agentId);
+    this.presence.delete(agentId);
+    this.setWrapUp(agentId, 0);
+    for (const s of set ?? []) s.close(4001, 'unauthorized');
+    this.broadcastPresence();
+  }
+
   setPresence(agentId: number, status: Presence) {
     log.info(`Statut : ${status === 'available' ? 'disponible' : 'en pause'}`, { agentId });
     this.presence.set(agentId, status);

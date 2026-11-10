@@ -13,7 +13,7 @@ import { getSettings } from './settings.js';
 import { migrate, pool } from './db.js';
 import { realtime } from './realtime.js';
 import { agentRoutes } from './routes/agents.js';
-import { authRoutes, randomSecret } from './routes/auth.js';
+import { activeAgent, authRoutes, randomSecret } from './routes/auth.js';
 import { callRoutes } from './routes/calls.js';
 import { companyRoutes } from './routes/companies.js';
 import { contactRoutes } from './routes/contacts.js';
@@ -60,6 +60,10 @@ await app.register(websocket);
 app.decorate('auth', async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     await req.jwtVerify();
+    // Le jeton ne suffit pas : l'agent doit toujours être actif (droits relus en base)
+    const agent = await activeAgent(req.user.id);
+    if (!agent) throw new Error('agent inactif');
+    req.user.isAdmin = agent.isAdmin;
   } catch {
     return reply.code(401).send({ error: 'Non authentifié' });
   }
@@ -69,12 +73,16 @@ app.decorate('adminOnly', async (req: FastifyRequest, reply: FastifyReply) => {
 });
 
 // Temps réel : événements d'appels, présence, contacts
-app.get<{ Querystring: { token?: string } }>('/ws', { websocket: true }, (socket, req) => {
+app.get<{ Querystring: { token?: string } }>('/ws', { websocket: true }, async (socket, req) => {
   try {
-    const user = app.jwt.verify<TokenPayload>(req.query.token ?? '');
+    const token = app.jwt.verify<TokenPayload>(req.query.token ?? '');
+    const user = await activeAgent(token.id);
+    if (!user) throw new Error('agent inactif');
+    // Fermée pendant la vérification : ne pas l'enregistrer (son « close » est déjà passé)
+    if (socket.readyState !== socket.OPEN) return;
     realtime.add(user.id, socket, { agent: user.username, ip: req.ip, ua: req.headers['user-agent'] });
   } catch {
-    app.log.warn({ mod: 'realtime', ip: req.ip }, 'Connexion temps réel refusée (jeton invalide ou expiré)');
+    app.log.warn({ mod: 'realtime', ip: req.ip }, 'Connexion temps réel refusée (jeton invalide, expiré ou agent désactivé)');
     socket.close(4001, 'unauthorized');
   }
 });

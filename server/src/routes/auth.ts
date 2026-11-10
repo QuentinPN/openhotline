@@ -7,6 +7,12 @@ import { realtime, type Presence } from '../realtime.js';
 
 export const randomSecret = () => randomBytes(18).toString('base64url');
 
+/** Agent actif tel qu'en base (droits à jour), ou null s'il est désactivé / inconnu. */
+export async function activeAgent(id: number): Promise<{ id: number; username: string; isAdmin: boolean } | null> {
+  const { rows } = await pool.query('SELECT id, username, is_admin FROM agents WHERE id = $1 AND active', [id]);
+  return rows[0] ? { id: rows[0].id, username: rows[0].username, isAdmin: rows[0].is_admin } : null;
+}
+
 /**
  * Anti-devinette de mot de passe : 5 échecs pour un même compte depuis une même adresse,
  * ou 30 échecs depuis une même adresse, en 15 minutes => blocage 15 minutes.

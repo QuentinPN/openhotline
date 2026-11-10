@@ -97,10 +97,14 @@ public class MainActivity extends Activity {
             pendingClaim = intent.getStringExtra(EXTRA_CLAIM);
             AppLog.i("Décrocher depuis la notification : appel " + pendingClaim);
             CallNotifications.cancelIncoming(this);
-            // Décroché depuis l'écran verrouillé : on s'affiche par-dessus
-            setShowWhenLocked(true);
-            setTurnScreenOn(true);
+            // Décroché depuis l'écran verrouillé : on s'affiche par-dessus jusqu'à la fin de l'appel (WebBridge.onCallEnded)
+            showOverLockScreen(true);
         }
+    }
+
+    void showOverLockScreen(boolean show) {
+        setShowWhenLocked(show);
+        setTurnScreenOn(show);
     }
 
     private void askBasicPermissions() {

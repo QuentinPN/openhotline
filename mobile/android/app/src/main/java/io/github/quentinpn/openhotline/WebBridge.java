@@ -50,6 +50,12 @@ final class WebBridge {
         return c == null ? "" : c;
     }
 
+    /** Plus d'appel en cours : l'appli ne s'affiche plus par-dessus l'écran verrouillé. */
+    @JavascriptInterface
+    public void onCallEnded() {
+        activity.runOnUiThread(() -> activity.showOverLockScreen(false));
+    }
+
     @JavascriptInterface
     public void changeServer() {
         Prefs.setServer(activity, null);

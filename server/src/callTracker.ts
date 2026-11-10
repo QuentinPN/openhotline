@@ -41,10 +41,35 @@ export class CallTracker {
 
   constructor(private ami: AmiClient) {}
 
+  /** File d'exécution : les événements AMI sont traités strictement dans l'ordre (pas de courses entre eux). */
+  private queue: Promise<void> = Promise.resolve();
+
   start() {
     this.ami.on('event', (e: AmiMessage) => {
-      this.handle(e).catch((err) => log.error('Erreur de suivi d’appel', { error: String(err?.stack ?? err), event: e.Event, linkedid: e.Linkedid }));
+      this.enqueue(() => this.handle(e), { event: e.Event, linkedid: e.Linkedid });
     });
+    // Après une coupure AMI, des Hangup ont pu être manqués : on resynchronise les appels en cours
+    this.ami.on('connected', () => this.enqueue(() => this.reconcile(), { event: 'reconcile' }));
+  }
+
+  private enqueue(task: () => Promise<void>, ctx: Record<string, unknown>) {
+    this.queue = this.queue.then(task).catch((err) => log.error('Erreur de suivi d’appel', { error: String(err?.stack ?? err), ...ctx }));
+  }
+
+  /** Résolu quand tous les événements en file ont été traités (tests). */
+  idle() {
+    return this.queue;
+  }
+
+  /** Après reconnexion AMI : termine les appels dont le canal n'existe plus (pas sur une simple erreur de transport). */
+  private async reconcile() {
+    for (const [linkedid, call] of [...this.live.entries()]) {
+      const res = await this.ami.action({ Action: 'Status', Channel: call.channel });
+      if (res.Response === 'Error' && /no such channel/i.test(res.Message ?? '')) {
+        log.warn('Appel fantôme terminé après reconnexion AMI', { linkedid, callId: call.id });
+        await this.finalize(linkedid, call);
+      }
+    }
   }
 
   /** Agents en communication ou en temps après appel (exclus de la sonnerie hotline). */
@@ -152,6 +177,31 @@ export class CallTracker {
     realtime.broadcast('call', call);
   }
 
+  /** Fin d'un appel (Hangup ou reconcile) : mise à jour en base, temps après appel, message vocal. */
+  private async finalize(linkedid: string, call: LiveCall, e: AmiMessage = {}) {
+    this.live.delete(linkedid);
+    log.info('Fin d’appel', { linkedid, callId: call.id, answered: call.answered, cause: e.Cause, causeText: e['Cause-txt'] });
+    await pool.query(
+      `UPDATE calls SET ended_at = now(),
+         status = CASE WHEN answered_at IS NOT NULL THEN 'answered'
+                       WHEN direction = 'inbound' THEN 'missed' ELSE 'failed' END,
+         wait_sec = COALESCE(wait_sec, EXTRACT(EPOCH FROM now() - started_at)::int),
+         duration_sec = CASE WHEN answered_at IS NOT NULL
+                             THEN EXTRACT(EPOCH FROM now() - answered_at)::int ELSE 0 END
+       WHERE id = $1`,
+      [call.id],
+    );
+    realtime.broadcast('call', await getCall(call.id));
+    // Temps après appel : l'agent ne sonne pas tout de suite, le temps de finir sa note
+    if (call.answered && call.agentId) {
+      realtime.setWrapUp(call.agentId, (await getSettings()).wrapUpSeconds);
+    }
+    // Laisse à Asterisk le temps de finaliser le fichier enregistré
+    if (call.direction === 'inbound' && !call.answered) {
+      setTimeout(() => void this.checkVoicemail(call.id, linkedid), 1500);
+    }
+  }
+
   private async handle(e: AmiMessage) {
     switch (e.Event) {
       case 'Newchannel': {
@@ -200,27 +250,7 @@ export class CallTracker {
       case 'Hangup': {
         const call = this.live.get(e.Linkedid);
         if (!call || e.Uniqueid !== e.Linkedid) break;
-        this.live.delete(e.Linkedid);
-        log.info('Fin d’appel', { linkedid: e.Linkedid, callId: call.id, answered: call.answered, cause: e.Cause, causeText: e['Cause-txt'] });
-        await pool.query(
-          `UPDATE calls SET ended_at = now(),
-             status = CASE WHEN answered_at IS NOT NULL THEN 'answered'
-                           WHEN direction = 'inbound' THEN 'missed' ELSE 'failed' END,
-             wait_sec = COALESCE(wait_sec, EXTRACT(EPOCH FROM now() - started_at)::int),
-             duration_sec = CASE WHEN answered_at IS NOT NULL
-                                 THEN EXTRACT(EPOCH FROM now() - answered_at)::int ELSE 0 END
-           WHERE id = $1`,
-          [call.id],
-        );
-        realtime.broadcast('call', await getCall(call.id));
-        // Temps après appel : l'agent ne sonne pas tout de suite, le temps de finir sa note
-        if (call.answered && call.agentId) {
-          realtime.setWrapUp(call.agentId, (await getSettings()).wrapUpSeconds);
-        }
-        // Laisse à Asterisk le temps de finaliser le fichier enregistré
-        if (call.direction === 'inbound' && !call.answered) {
-          setTimeout(() => void this.checkVoicemail(call.id, e.Linkedid), 1500);
-        }
+        await this.finalize(e.Linkedid, call, e);
         break;
       }
     }

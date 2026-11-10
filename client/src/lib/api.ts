@@ -1,4 +1,4 @@
-const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
+const BASE = import.meta.env?.VITE_API_URL ?? 'http://localhost:3000';
 const STORAGE_KEY = 'openhotline.session';
 
 export type Me = { id: number; username: string; display_name: string; is_admin: boolean };
@@ -114,6 +114,12 @@ export function setSession(s: AuthSession | null) {
   }
 }
 
+/** Session expirée ou refusée par le serveur : on l'oublie et on recharge (retour à l'écran de connexion). */
+export function expireSession() {
+  setSession(null);
+  location.reload();
+}
+
 export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(BASE + path, {
     method: opts.method ?? (opts.body ? 'POST' : 'GET'),
@@ -123,10 +129,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  if (res.status === 401 && session) {
-    setSession(null);
-    location.reload();
-  }
+  if (res.status === 401 && session) expireSession();
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     // Import dynamique : logger.ts dépend de ce module

@@ -1,10 +1,19 @@
-import { apiBase } from './api';
+import { apiBase, expireSession } from './api';
+import { createBackoff } from './backoff';
 import { logger } from './logger';
 
 export type RealtimeMessage = { type: 'call' | 'presence' | 'contacts' | 'settings' | 'line'; data: any };
 
-/** WebSocket vers l'API, avec reconnexion automatique. Retourne une fonction de fermeture. */
-export function connectRealtime(token: string, onMessage: (m: RealtimeMessage) => void, onStatus: (up: boolean) => void) {
+/** Code de fermeture envoyé par le serveur quand le jeton est invalide/expiré ou l'agent désactivé. */
+const CLOSE_UNAUTHORIZED = 4001;
+
+/**
+ * WebSocket vers l'API, avec reconnexion automatique (délai croissant).
+ * `onConnect` est appelé à chaque (re)connexion : l'appelant y recharge ses données.
+ * Retourne une fonction de fermeture.
+ */
+export function connectRealtime(token: string, onMessage: (m: RealtimeMessage) => void, onStatus: (up: boolean) => void, onConnect: () => void) {
+  const backoff = createBackoff();
   let ws: WebSocket | null = null;
   let closed = false;
   let retry: number | undefined;
@@ -13,7 +22,9 @@ export function connectRealtime(token: string, onMessage: (m: RealtimeMessage) =
     ws = new WebSocket(`${apiBase.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(token)}`);
     ws.onopen = () => {
       logger.info('Connecté au serveur (temps réel)');
+      backoff.reset();
       onStatus(true);
+      onConnect();
     };
     ws.onmessage = (e) => {
       try {
@@ -25,9 +36,16 @@ export function connectRealtime(token: string, onMessage: (m: RealtimeMessage) =
       }
     };
     ws.onclose = (e) => {
-      logger.warn('Déconnecté du serveur (temps réel), reconnexion dans 3 s', { code: e.code });
       onStatus(false);
-      if (!closed) retry = window.setTimeout(open, 3000);
+      if (closed) return;
+      if (e.code === CLOSE_UNAUTHORIZED) {
+        logger.warn('Session refusée par le serveur (temps réel) : déconnexion');
+        expireSession();
+        return;
+      }
+      const delay = backoff.next();
+      logger.warn(`Déconnecté du serveur (temps réel), reconnexion dans ${Math.round(delay / 1000)} s`, { code: e.code });
+      retry = window.setTimeout(open, delay);
     };
   };
   open();

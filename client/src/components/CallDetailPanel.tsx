@@ -110,7 +110,7 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
               </button>
             )}
             {call.status === 'missed' && (
-              <button className="btn" onClick={() => api<CallDetail>(`/calls/${id}/callback`, { method: 'POST', body: {} }).then(load)}>
+              <button className="btn" onClick={() => api<CallDetail>(`/calls/${id}/callback`, { body: { done: !call.callback_at } }).then(load)}>
                 {call.callback_at ? <><Undo2 size={16} /> Remettre à rappeler</> : <><Check size={16} /> Marquer comme rappelé</>}
               </button>
             )}

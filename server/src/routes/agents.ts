@@ -52,6 +52,8 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       if (Number(req.params.id) === req.user.id) return reply.code(400).send({ error: 'Impossible de vous supprimer' });
       // Désactivation (et non suppression) pour garder l'historique des appels
       await pool.query('UPDATE agents SET active = false WHERE id = $1', [req.params.id]);
+      // Coupe immédiatement les connexions temps réel de l'agent désactivé
+      realtime.disconnectAgent(Number(req.params.id));
       await syncAgentsToAsterisk(ami);
       return { ok: true };
     },
