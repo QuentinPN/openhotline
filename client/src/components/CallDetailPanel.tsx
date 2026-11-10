@@ -1,18 +1,21 @@
-import { Check, Phone, Undo2, UserPlus, X } from 'lucide-react';
+import { Check, Hand, Phone, Undo2, UserPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, apiObjectUrl, type Call, type CallDetail } from '../lib/api';
+import { api, apiObjectUrl, type Call, type CallDetail, type Me } from '../lib/api';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
 import { CallIcon, callSummary } from './CallHistory';
+import { CategoryPicker } from './CategoryPicker';
 
 type Props = {
   id: number;
   lastCallEvent: Call | null;
   onClose: () => void;
-  onDial: (n: string) => void;
+  onCallBack: (c: Call) => void;
   onAddContact: (n: string) => void;
+  me: Me;
+  categories: string[];
 };
 
-export function CallDetailPanel({ id, lastCallEvent, onClose, onDial, onAddContact }: Props) {
+export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddContact, me, categories }: Props) {
   const [call, setCall] = useState<CallDetail | null>(null);
   const [note, setNote] = useState('');
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -66,7 +69,17 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onDial, onAddConta
             <dt>{call.direction === 'inbound' ? 'Décroché par' : 'Appelé par'}</dt><dd>{call.agent_name ?? '–'}</dd>
             <dt>Attente</dt><dd>{formatDuration(call.wait_sec)}</dd>
             <dt>Durée</dt><dd>{formatDuration(call.duration_sec)}</dd>
+            {call.status === 'missed' && (
+              <>
+                <dt>Rappel</dt>
+                <dd>{call.callback_at ? `Fait par ${call.callback_name}` : call.assigned_name ? `${call.assigned_name} s'en occupe` : 'À rappeler'}</dd>
+              </>
+            )}
           </dl>
+
+          {categories.length > 0 && call.status === 'answered' && (
+            <CategoryPicker categories={categories} value={call.category} onChange={(c) => api(`/calls/${id}/category`, { method: 'PUT', body: { category: c } }).then(load)} />
+          )}
 
           {call.voicemail_sec && (
             <div className="voicemail">
@@ -77,7 +90,24 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onDial, onAddConta
 
           <div className="row wrap">
             {call.number && (
-              <button className="btn primary" onClick={() => onDial(call.number!)}><Phone size={16} /> Rappeler</button>
+              <button className="btn primary" onClick={() => onCallBack(call)}><Phone size={16} /> Rappeler</button>
+            )}
+            {call.status === 'missed' && !call.callback_at && call.assigned_to !== me.id && (
+              <button
+                className="btn"
+                onClick={() =>
+                  api(`/calls/${id}/assign`, { body: { assign: true } })
+                    .catch((e) => confirm(`${(e as Error).message}. Reprendre ce rappel ?`) && api(`/calls/${id}/assign`, { body: { assign: true, force: true } }))
+                    .then(load)
+                }
+              >
+                <Hand size={16} /> Je m'en occupe
+              </button>
+            )}
+            {call.status === 'missed' && !call.callback_at && call.assigned_to === me.id && (
+              <button className="btn ghost" onClick={() => api(`/calls/${id}/assign`, { body: { assign: false } }).then(load)}>
+                Je ne m'en occupe plus
+              </button>
             )}
             {call.status === 'missed' && (
               <button className="btn" onClick={() => api<CallDetail>(`/calls/${id}/callback`, { method: 'POST', body: {} }).then(load)}>

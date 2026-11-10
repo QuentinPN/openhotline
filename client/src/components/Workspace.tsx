@@ -1,6 +1,6 @@
-import { BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
+import { BarChart3, BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, apiBase, type Agent, type AuthSession, type Call, type Contact, type Presence, type Stats } from '../lib/api';
+import { api, apiBase, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type Presence, type Stats } from '../lib/api';
 import { formatNumber } from '../lib/format';
 import { android } from '../lib/native';
 import { connectRealtime } from '../lib/realtime';
@@ -10,13 +10,14 @@ import { CallDetailPanel } from './CallDetailPanel';
 import { CallHistory } from './CallHistory';
 import { DownloadLinks } from './DownloadLinks';
 import { ContactForm } from './ContactForm';
+import { Dashboard } from './Dashboard';
 import { Contacts } from './Contacts';
 import { PhonePanel } from './PhonePanel';
 import { Settings } from './Settings';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { Team } from './Team';
 
-type View = 'history' | 'contacts' | 'team' | 'settings' | 'phone';
+type View = 'history' | 'contacts' | 'stats' | 'team' | 'settings' | 'phone';
 
 export function Workspace({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
   const me = session.agent;
@@ -32,6 +33,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const [selectedCallId, setSelectedCallId] = useState<number | null>(null);
   const [contactDraft, setContactDraft] = useState<Partial<Contact> | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [categories, setCategories] = useState<string[]>([]);
   const openShortcuts = useCallback(() => setShowShortcuts(true), []);
 
   // --- Softphone
@@ -76,6 +78,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   useEffect(() => {
     void loadAgents();
     void loadStats();
+    api<HotlineSettings>('/settings').then((s) => setCategories(s.categories)).catch(() => {});
     api<Call[]>('/calls/live')
       .then((calls) => setLiveCalls(Object.fromEntries(calls.map((c) => [c.id, c]))))
       .catch(() => {});
@@ -98,6 +101,8 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           setAgents((prev) => prev.map((a) => ({ ...a, online: snap.has(a.id), status: snap.get(a.id) ?? a.status })));
         } else if (m.type === 'contacts') {
           setContactsVersion((v) => v + 1);
+        } else if (m.type === 'settings') {
+          setCategories((m.data as HotlineSettings).categories);
         }
       },
       setOnline,
@@ -132,12 +137,17 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const setPresence = (status: Presence) => void api('/presence', { method: 'PUT', body: { status } });
   const myCall = Object.values(liveCalls).find((c) => c.agent_id === me.id) ?? null;
   const dial = (n: string) => void phoneRef.current?.dial(n);
+  /** Rappel d'un appel manqué : prise en charge automatique, puis appel. */
+  const callBack = async (c: Call) => {
+    if (c.number && (await takeCallback(c, me.id))) dial(c.number);
+  };
   const addContact = (number?: string | null) => setContactDraft({ phones: number ? [number] : [] });
   const busyAgentIds = new Set(Object.values(liveCalls).filter((c) => c.status === 'answered').map((c) => c.agent_id));
 
   const nav: { id: View; label: string; icon: typeof History; badge?: number }[] = [
     { id: 'history', label: 'Appels', icon: History, badge: stats?.to_callback },
     { id: 'contacts', label: 'Contacts', icon: BookUser },
+    { id: 'stats', label: 'Statistiques', icon: BarChart3 },
     { id: 'team', label: 'Équipe', icon: Users },
     { id: 'settings', label: 'Réglages', icon: SettingsIcon },
   ];
@@ -196,10 +206,13 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
               stats={stats}
               selectedId={selectedCallId}
               onSelect={setSelectedCallId}
-              onDial={dial}
+              onCallBack={callBack}
               onAddContact={addContact}
+              me={me}
+              categories={categories}
             />
           )}
+          {view === 'stats' && <Dashboard />}
           {view === 'contacts' && (
             <Contacts
               version={contactsVersion}
@@ -219,8 +232,10 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             id={selectedCallId}
             lastCallEvent={lastCallEvent}
             onClose={() => setSelectedCallId(null)}
-            onDial={dial}
+            onCallBack={callBack}
             onAddContact={addContact}
+            me={me}
+            categories={categories}
           />
         )}
       </main>
@@ -234,6 +249,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           onAddContact={addContact}
           contactsVersion={contactsVersion}
           onShowShortcuts={openShortcuts}
+          categories={categories}
         />
       </section>
 

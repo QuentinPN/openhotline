@@ -12,8 +12,8 @@ import { getSettings, isOpen, saveSettings, validateSettings } from '../settings
 
 const run = promisify(execFile);
 
-/** Annonces jouées par Asterisk : hors horaires, ou personne de disponible. */
-const KINDS = ['closed', 'unavailable'] as const;
+/** Annonces jouées par Asterisk : hors horaires, personne de disponible, attente en file. */
+const KINDS = ['closed', 'unavailable', 'queue'] as const;
 type Kind = (typeof KINDS)[number];
 const greetingPath = (kind: Kind) => path.join(config.greetingsDir, `${kind}.wav`);
 const exists = (p: string) => stat(p).then(() => true, () => false);

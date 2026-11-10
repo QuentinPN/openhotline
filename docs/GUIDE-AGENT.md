@@ -23,7 +23,8 @@ Sur Android, le téléphone sonne même verrouillé : appuyez sur **Décrocher**
 | **Transférer** | vers un collègue connecté |
 | **Raccrocher** | bouton rouge ou **F8** |
 
-Écrivez une **note** pendant l'appel : motif, suite à donner. Elle est enregistrée automatiquement quand vous raccrochez.
+Choisissez le **motif** de l'appel (panne, facturation…) d'un clic : il sert aux statistiques.
+Écrivez une **note** pendant l'appel : ce qui a été dit, suite à donner. Elle est enregistrée automatiquement quand vous raccrochez.
 Numéro inconnu ? **Ajouter au carnet** pour que tout le monde le reconnaisse la prochaine fois.
 
 ## Appeler
@@ -32,7 +33,8 @@ Vous pouvez aussi cliquer sur un numéro dans **Contacts**, ou sur **Rappeler** 
 
 ## Appels manqués et messages vocaux
 Dans **Appels**, filtrez avec **À rappeler** ou **Messages vocaux**. La pastille rouge indique le nombre d'appels à rappeler.
-Cliquez sur un appel pour **écouter le message**, **rappeler**, puis **Marquer comme rappelé** pour que vos collègues ne rappellent pas une deuxième fois.
+Avant de rappeler, cliquez **Je m'en occupe** (icône main) : vos collègues voient « *Prénom* s'en occupe » et ne rappellent pas le même client. Le bouton **Rappeler** le fait automatiquement. Vos rappels en cours sont dans le filtre **Mes rappels**.
+Cliquez sur un appel pour **écouter le message**, puis **Marquer comme rappelé** une fois le client joint.
 
 ## Raccourcis
 Appuyez sur **?** pour afficher tous les raccourcis.

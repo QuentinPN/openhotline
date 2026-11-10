@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api, type Agent, type Call, type Lookup } from '../lib/api';
 import { formatClock, formatDate, formatNumber } from '../lib/format';
 import type { PhoneState, Softphone } from '../lib/softphone';
+import { CategoryPicker } from './CategoryPicker';
 
 type Props = {
   phone: PhoneState;
@@ -24,6 +25,7 @@ type Props = {
   onAddContact: (number: string) => void;
   contactsVersion: number;
   onShowShortcuts: () => void;
+  categories: string[];
 };
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
@@ -38,7 +40,7 @@ function useNow(active: boolean) {
   return now;
 }
 
-export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, contactsVersion, onShowShortcuts }: Props) {
+export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, contactsVersion, onShowShortcuts, categories }: Props) {
   const call = phone.call;
   const sp = () => softphone.current;
   const [number, setNumber] = useState('');
@@ -216,6 +218,14 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
           </button>
           <kbd>F8</kbd>
         </div>
+
+        {active && myCall && categories.length > 0 && (
+          <CategoryPicker
+            categories={categories}
+            value={myCall.category}
+            onChange={(c) => void api(`/calls/${myCall.id}/category`, { method: 'PUT', body: { category: c } })}
+          />
+        )}
 
         {active && (
           <div className="call-notes">

@@ -1,12 +1,13 @@
-import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, StickyNote, UserPlus, Voicemail } from 'lucide-react';
+import { Hand, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, StickyNote, UserPlus, Voicemail } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, type Call, type Stats } from '../lib/api';
+import { api, type Call, type Me, type Stats } from '../lib/api';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
 
-type Filter = 'all' | 'callback' | 'voicemail' | 'missed' | 'inbound' | 'outbound';
+type Filter = 'all' | 'callback' | 'mine' | 'voicemail' | 'missed' | 'inbound' | 'outbound';
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: 'Tous' },
   { id: 'callback', label: 'À rappeler' },
+  { id: 'mine', label: 'Mes rappels' },
   { id: 'voicemail', label: 'Messages vocaux' },
   { id: 'missed', label: 'Manqués' },
   { id: 'inbound', label: 'Entrants' },
@@ -18,8 +19,10 @@ type Props = {
   stats: Stats | null;
   selectedId: number | null;
   onSelect: (id: number) => void;
-  onDial: (n: string) => void;
+  onCallBack: (c: Call) => void;
   onAddContact: (n: string) => void;
+  me: Me;
+  categories: string[];
 };
 
 export function CallIcon({ call }: { call: Call }) {
@@ -32,19 +35,23 @@ export function CallIcon({ call }: { call: Call }) {
 export function callSummary(c: Call): string {
   if (!c.ended_at) {
     if (c.status === 'answered') return `En cours avec ${c.agent_name ?? '?'}`;
-    return c.status === 'missed' ? 'Sur la messagerie…' : 'Sonne…';
+    if (c.status !== 'missed') return 'Sonne…';
+    return c.assigned_name ? `Sur la messagerie… · ${c.assigned_name} s'en occupe` : 'Sur la messagerie…';
   }
   if (c.status === 'missed') {
     const what = c.voicemail_sec
       ? `Message vocal (${formatDuration(c.voicemail_sec)})`
       : c.after_hours ? 'Hors horaires' : `Manqué · attente ${formatDuration(c.wait_sec)}`;
-    return c.callback_at ? `${what} · rappelé par ${c.callback_name}` : what;
+    if (c.callback_at) return `${what} · rappelé par ${c.callback_name}`;
+    return c.assigned_name ? `${what} · ${c.assigned_name} s'en occupe` : what;
   }
   if (c.status === 'failed') return `Sans réponse · ${c.agent_name ?? ''}`;
   return `${c.direction === 'inbound' ? 'Pris par' : 'Appelé par'} ${c.agent_name ?? '?'} · ${formatDuration(c.duration_sec)}`;
 }
 
-function matches(c: Call, f: Filter) {
+function matches(c: Call, f: Filter, me: Me, category: string) {
+  if (category && c.category !== category) return false;
+  if (f === 'mine') return c.assigned_to === me.id && !c.callback_at;
   if (f === 'missed') return c.status === 'missed';
   if (f === 'voicemail') return !!c.voicemail_sec;
   if (f === 'callback') return c.status === 'missed' && !c.callback_at;
@@ -52,16 +59,17 @@ function matches(c: Call, f: Filter) {
   return true;
 }
 
-export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onDial, onAddContact }: Props) {
+export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCallBack, onAddContact, me, categories }: Props) {
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
+  const [category, setCategory] = useState('');
   const [calls, setCalls] = useState<Call[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);
 
   const load = async (before?: string) => {
     setLoading(true);
-    const params = new URLSearchParams({ filter, q, limit: '50', ...(before ? { before } : {}) });
+    const params = new URLSearchParams({ filter, q, limit: '50', ...(category ? { category } : {}), ...(before ? { before } : {}) });
     try {
       const rows = await api<Call[]>(`/calls?${params}`);
       setCalls((prev) => (before ? [...prev, ...rows] : rows));
@@ -74,7 +82,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onDial
   useEffect(() => {
     const t = setTimeout(() => void load(), q ? 250 : 0);
     return () => clearTimeout(t);
-  }, [filter, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filter, q, category]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mise à jour en direct
   useEffect(() => {
@@ -82,7 +90,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onDial
     if (!c) return;
     setCalls((prev) => {
       const i = prev.findIndex((p) => p.id === c.id);
-      if (!matches(c, filter)) return i >= 0 ? prev.filter((p) => p.id !== c.id) : prev;
+      if (!matches(c, filter, me, category)) return i >= 0 ? prev.filter((p) => p.id !== c.id) : prev;
       if (i >= 0) return prev.map((p) => (p.id === c.id ? c : p));
       return q ? prev : [c, ...prev];
     });
@@ -111,10 +119,18 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onDial
             </button>
           ))}
         </div>
-        <label className="search">
-          <Search size={16} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom ou numéro" />
-        </label>
+        <div className="row wrap">
+          {categories.length > 0 && (
+            <select className="select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie">
+              <option value="">Toutes catégories</option>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          )}
+          <label className="search">
+            <Search size={16} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom ou numéro" />
+          </label>
+        </div>
       </div>
 
       <ul className="list">
@@ -129,6 +145,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onDial
               <div className="sub">
                 {c.contact_name && <>{formatNumber(c.number)} · </>}
                 {callSummary(c)}
+                {c.category && <span className="tag">{c.category}</span>}
               </div>
             </div>
             {c.notes_count > 0 && (
@@ -138,13 +155,18 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onDial
             )}
             <span className="muted small nowrap">{formatDate(c.started_at)}</span>
             <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+              {c.status === 'missed' && !c.callback_at && !c.assigned_to && (
+                <button className="icon-btn" title="Je m'en occupe" onClick={() => api(`/calls/${c.id}/assign`, { body: { assign: true } }).catch((e) => alert((e as Error).message))}>
+                  <Hand size={18} />
+                </button>
+              )}
               {!c.contact_id && c.number && (
                 <button className="icon-btn" title="Ajouter au carnet" onClick={() => onAddContact(c.number!)}>
                   <UserPlus size={18} />
                 </button>
               )}
               {c.number && (
-                <button className="icon-btn" title="Rappeler" onClick={() => onDial(c.number!)}>
+                <button className="icon-btn" title="Rappeler" onClick={() => onCallBack(c)}>
                   <Phone size={18} />
                 </button>
               )}

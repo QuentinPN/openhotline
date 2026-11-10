@@ -28,6 +28,9 @@ export type Call = {
   notes_count: number;
   after_hours: boolean;
   voicemail_sec: number | null;
+  assigned_to: number | null;
+  assigned_name: string | null;
+  category: string | null;
 };
 export type Note = { id: number; body: string; agent_name: string | null; created_at: string };
 export type CallDetail = Call & { notes: Note[] };
@@ -58,7 +61,7 @@ export type Stats = {
 
 export type Range = { from: string; to: string };
 export type Weekday = '1' | '2' | '3' | '4' | '5' | '6' | '7';
-export type GreetingKind = 'closed' | 'unavailable';
+export type GreetingKind = 'closed' | 'unavailable' | 'queue';
 export type HotlineSettings = {
   mode: 'auto' | 'open' | 'closed';
   timezone: string;
@@ -66,6 +69,8 @@ export type HotlineSettings = {
   closedDates: string[];
   ringSeconds: number;
   voicemail: boolean;
+  queueSeconds: number;
+  categories: string[];
   openNow: boolean;
   greetings: Record<GreetingKind, boolean>;
 };
@@ -125,4 +130,41 @@ export async function apiObjectUrl(path: string): Promise<string> {
   const res = await fetch(BASE + path, { headers: { Authorization: `Bearer ${session?.token}` } });
   if (!res.ok) throw new Error('Fichier introuvable');
   return URL.createObjectURL(await res.blob());
+}
+
+export type DashboardStats = {
+  days: number;
+  kpis: {
+    inbound: number;
+    answered: number;
+    missed: number;
+    after_hours: number;
+    voicemails: number;
+    outbound: number;
+    to_callback: number;
+    avg_wait: number;
+    avg_duration: number;
+    avg_callback_min: number;
+  };
+  byDay: { day: string; answered: number; missed: number }[];
+  byHour: { hour: number; answered: number; missed: number }[];
+  byAgent: { id: number; name: string; inbound: number; outbound: number; talk_sec: number; avg_sec: number }[];
+  byCategory: { category: string; count: number }[];
+};
+
+/**
+ * Rappeler un client qui a appelé : prend le rappel en charge ("je m'en occupe") pour que les
+ * collègues le voient. Si quelqu'un d'autre s'en occupe déjà, demande confirmation.
+ * Renvoie false si l'utilisateur renonce.
+ */
+export async function takeCallback(call: Call, myId: number): Promise<boolean> {
+  if (call.status !== 'missed' || call.callback_at || call.assigned_to === myId) return true;
+  try {
+    await api(`/calls/${call.id}/assign`, { body: { assign: true } });
+    return true;
+  } catch (e) {
+    if (!confirm(`${(e as Error).message}. Rappeler quand même (et reprendre ce rappel) ?`)) return false;
+    await api(`/calls/${call.id}/assign`, { body: { assign: true, force: true } }).catch(() => {});
+    return true;
+  }
 }

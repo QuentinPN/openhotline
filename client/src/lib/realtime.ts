@@ -1,6 +1,6 @@
 import { apiBase } from './api';
 
-export type RealtimeMessage = { type: 'call' | 'presence' | 'contacts'; data: any };
+export type RealtimeMessage = { type: 'call' | 'presence' | 'contacts' | 'settings'; data: any };
 
 /** WebSocket vers l'API, avec reconnexion automatique. Retourne une fonction de fermeture. */
 export function connectRealtime(token: string, onMessage: (m: RealtimeMessage) => void, onStatus: (up: boolean) => void) {

@@ -74,7 +74,8 @@ Cochez chaque point dans l'ordre. En cas d'échec, voyez la section **Dépannage
   - vérifier les horaires (lundi au vendredi, 9 h–12 h 30 et 13 h 30–18 h par défaut) ;
   - cliquer **Fériés** pour l'année en cours et la suivante ;
   - régler la durée de sonnerie.
-- [ ] **Réglages > Annonces vocales** : enregistrer au micro les deux annonces, *Hotline fermée* et *Personne de disponible*. Un texte suggéré est fourni ; remplacez `[nom de la société]` par le vrai nom.
+- [ ] **Réglages** : adapter la liste des **motifs d'appel** et la **file d'attente** (2 minutes par défaut).
+- [ ] **Réglages > Annonces vocales** : enregistrer au micro les trois annonces, *Hotline fermée*, *Personne de disponible* et *Attente en file*. Un texte suggéré est fourni ; remplacez `[nom de la société]` par le vrai nom.
 
 ### Appels (avec deux agents connectés sur deux PC, ou un PC et un mobile)
 
@@ -84,6 +85,7 @@ Cochez chaque point dans l'ordre. En cas d'échec, voyez la section **Dépannage
 - [ ] **Note** : ajoutez une note pendant l'appel. Elle apparaît dans le détail de l'appel.
 - [ ] **Appel sortant** : composez un numéro de portable. Le portable affiche le numéro de la hotline.
 - [ ] **Transfert** : pendant un appel, *Transférer* vers un collègue.
+- [ ] **File d'attente** : un agent seul *Disponible* est déjà en ligne ; un deuxième appel entend l'annonce puis la musique, et l'agent sonne dès qu'il raccroche le premier appel.
 - [ ] **Messagerie** : passez les deux agents *En pause* et appelez. Vous devez entendre l'annonce, laisser un message, puis le retrouver dans *Appels > Messages vocaux*, où il s'écoute.
 - [ ] **Fermeture** : dans *Réglages*, choisissez *Forcer fermée* et appelez. Vous devez entendre l'annonce « fermée ». Remettez ensuite *Selon les horaires*.
 - [ ] **4G** : refaites un appel avec un agent sur mobile en 4G, sans Wi-Fi.

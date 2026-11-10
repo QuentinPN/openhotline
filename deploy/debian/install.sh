@@ -112,7 +112,7 @@ if [ "${FORCE_ASTERISK:-0}" = 1 ] || ! /usr/sbin/asterisk -V 2>/dev/null | grep 
     --with-pjproject-bundled --with-jansson-bundled >/dev/null
   make menuselect.makeopts >/dev/null
   # Sons en français + fonction CURL (utilisée par le plan de numérotation)
-  menuselect/menuselect --enable CORE-SOUNDS-FR-GSM --enable func_curl --enable res_curl menuselect.makeopts
+  menuselect/menuselect --enable CORE-SOUNDS-FR-GSM --enable MOH-OPSOUND-WAV --enable func_curl --enable res_curl menuselect.makeopts
   make -j"$(nproc)" >/dev/null
   make install >/dev/null
   [ -f /etc/asterisk/asterisk.conf ] || make samples >/dev/null

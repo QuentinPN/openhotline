@@ -11,6 +11,10 @@ export type HotlineSettings = {
   closedDates: string[]; // jours fériés / fermetures exceptionnelles (AAAA-MM-JJ)
   ringSeconds: number; // durée de sonnerie avant la messagerie
   voicemail: boolean;
+  /** Tous les agents disponibles sont en ligne : l'appelant patiente en musique jusqu'à N secondes (0 = pas de file) */
+  queueSeconds: number;
+  /** Catégories proposées en fin d'appel (statistiques) */
+  categories: string[];
 };
 
 const WORKDAY: Range[] = [
@@ -25,6 +29,8 @@ export const DEFAULT_SETTINGS: HotlineSettings = {
   closedDates: [],
   ringSeconds: 25,
   voicemail: true,
+  queueSeconds: 120,
+  categories: ['Panne / incident', 'Question', 'Facturation', 'Commercial', 'Autre'],
 };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -51,6 +57,10 @@ export function validateSettings(input: any): HotlineSettings {
   }
   const ringSeconds = Math.round(Number(s.ringSeconds));
   if (!(ringSeconds >= 10 && ringSeconds <= 120)) throw new Error('Durée de sonnerie : entre 10 et 120 secondes');
+  const queueSeconds = Math.round(Number(s.queueSeconds));
+  if (!(queueSeconds >= 0 && queueSeconds <= 600)) throw new Error("Durée d'attente : entre 0 et 600 secondes");
+  const categories = [...new Set((Array.isArray(s.categories) ? s.categories : []).map((c) => String(c).trim()).filter(Boolean))];
+  if (categories.length > 15 || categories.some((c) => c.length > 40)) throw new Error('15 catégories maximum, de 40 caractères chacune');
   return {
     mode: s.mode,
     timezone: s.timezone,
@@ -58,6 +68,8 @@ export function validateSettings(input: any): HotlineSettings {
     closedDates: [...new Set((s.closedDates ?? []).filter((x) => DATE.test(x)))].sort(),
     ringSeconds,
     voicemail: !!s.voicemail,
+    queueSeconds,
+    categories,
   };
 }
 

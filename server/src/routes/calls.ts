@@ -6,8 +6,15 @@ import { config } from '../config.js';
 import type { CallTracker } from '../callTracker.js';
 import { CALL_SELECT, getCall, pool } from '../db.js';
 import { realtime } from '../realtime.js';
+import { getSettings } from '../settings.js';
 
-type ListQuery = { filter?: 'all' | 'missed' | 'voicemail' | 'inbound' | 'outbound' | 'callback'; q?: string; limit?: string; before?: string };
+type ListQuery = {
+  filter?: 'all' | 'missed' | 'voicemail' | 'inbound' | 'outbound' | 'callback' | 'mine';
+  q?: string;
+  category?: string;
+  limit?: string;
+  before?: string;
+};
 
 export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: CallTracker }) {
   app.addHook('preHandler', app.auth);
@@ -21,6 +28,8 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
     if (filter === 'missed') where.push(`c.status = 'missed'`);
     if (filter === 'voicemail') where.push(`c.voicemail_sec IS NOT NULL`);
     if (filter === 'callback') where.push(`c.status = 'missed' AND c.callback_at IS NULL`);
+    if (filter === 'mine') where.push(`c.assigned_to = ${p(req.user.id)} AND c.callback_at IS NULL`);
+    if (req.query.category) where.push(`c.category = ${p(req.query.category)}`);
     if (filter === 'inbound' || filter === 'outbound') where.push(`c.direction = ${p(filter)}`);
     if (q.trim()) where.push(`(c.number LIKE ${p(`%${q.replace(/\D/g, '').replace(/^0/, '')}%`)} OR ct.name ILIKE ${p(`%${q.trim()}%`)})`);
     if (before) where.push(`c.started_at < ${p(before)}`);
@@ -42,6 +51,7 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
   });
 
   app.get('/calls/stats', async () => {
+    const { timezone } = await getSettings();
     const { rows } = await pool.query(`
       SELECT count(*) FILTER (WHERE direction = 'inbound')::int                          AS inbound,
              count(*) FILTER (WHERE direction = 'inbound' AND status = 'answered')::int  AS answered,
@@ -50,8 +60,70 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
              count(*) FILTER (WHERE voicemail_sec IS NOT NULL)::int                      AS voicemails,
              COALESCE(round(avg(wait_sec) FILTER (WHERE status = 'answered' AND direction = 'inbound')), 0)::int AS avg_wait,
              COALESCE(round(avg(duration_sec) FILTER (WHERE status = 'answered')), 0)::int AS avg_duration
-      FROM calls WHERE started_at >= date_trunc('day', now())`);
+      FROM calls WHERE started_at >= date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1`, [timezone]);
     return rows[0];
+  });
+
+  /** Tableau de bord : indicateurs sur une période (jours glissants, fuseau de la hotline). */
+  app.get<{ Querystring: { days?: string } }>('/stats', async (req) => {
+    const { timezone } = await getSettings();
+    const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 366);
+    const range = [timezone, days];
+    const scope = `c.started_at >= (date_trunc('day', now() AT TIME ZONE $1) - ($2::int - 1) * interval '1 day') AT TIME ZONE $1`;
+
+    const [kpis, byDay, byHour, byAgent, byCategory] = await Promise.all([
+      pool.query(
+        `SELECT count(*) FILTER (WHERE direction = 'inbound')::int                                   AS inbound,
+                count(*) FILTER (WHERE direction = 'inbound' AND status = 'answered')::int           AS answered,
+                count(*) FILTER (WHERE direction = 'inbound' AND status = 'missed' AND NOT after_hours)::int AS missed,
+                count(*) FILTER (WHERE after_hours)::int                                             AS after_hours,
+                count(*) FILTER (WHERE voicemail_sec IS NOT NULL)::int                               AS voicemails,
+                count(*) FILTER (WHERE direction = 'outbound')::int                                  AS outbound,
+                count(*) FILTER (WHERE status = 'missed' AND callback_at IS NULL)::int               AS to_callback,
+                COALESCE(round(avg(wait_sec) FILTER (WHERE direction = 'inbound' AND status = 'answered')), 0)::int AS avg_wait,
+                COALESCE(round(avg(duration_sec) FILTER (WHERE status = 'answered')), 0)::int        AS avg_duration,
+                COALESCE(round(avg(EXTRACT(EPOCH FROM callback_at - started_at) / 60)
+                  FILTER (WHERE callback_at IS NOT NULL)), 0)::int                                   AS avg_callback_min
+         FROM calls c WHERE ${scope}`,
+        range,
+      ),
+      pool.query(
+        `SELECT to_char(d, 'YYYY-MM-DD') AS day,
+                count(c.id) FILTER (WHERE c.direction = 'inbound' AND c.status = 'answered')::int AS answered,
+                count(c.id) FILTER (WHERE c.direction = 'inbound' AND c.status = 'missed')::int   AS missed
+         FROM generate_series(date_trunc('day', now() AT TIME ZONE $1) - ($2::int - 1) * interval '1 day',
+                              date_trunc('day', now() AT TIME ZONE $1), interval '1 day') d
+         LEFT JOIN calls c ON date_trunc('day', c.started_at AT TIME ZONE $1) = d
+         GROUP BY d ORDER BY d`,
+        range,
+      ),
+      pool.query(
+        `SELECT EXTRACT(HOUR FROM c.started_at AT TIME ZONE $1)::int AS hour,
+                count(*) FILTER (WHERE c.status = 'answered')::int AS answered,
+                count(*) FILTER (WHERE c.status = 'missed')::int   AS missed
+         FROM calls c WHERE c.direction = 'inbound' AND ${scope}
+         GROUP BY 1 ORDER BY 1`,
+        range,
+      ),
+      pool.query(
+        `SELECT a.id, a.display_name AS name,
+                count(*) FILTER (WHERE c.direction = 'inbound')::int  AS inbound,
+                count(*) FILTER (WHERE c.direction = 'outbound')::int AS outbound,
+                COALESCE(sum(c.duration_sec), 0)::int                  AS talk_sec,
+                COALESCE(round(avg(c.duration_sec) FILTER (WHERE c.status = 'answered')), 0)::int AS avg_sec
+         FROM calls c JOIN agents a ON a.id = c.agent_id
+         WHERE c.status = 'answered' AND ${scope}
+         GROUP BY a.id ORDER BY inbound DESC, talk_sec DESC`,
+        range,
+      ),
+      pool.query(
+        `SELECT COALESCE(c.category, 'Sans catégorie') AS category, count(*)::int AS count
+         FROM calls c WHERE c.status = 'answered' AND ${scope}
+         GROUP BY 1 ORDER BY 2 DESC`,
+        range,
+      ),
+    ]);
+    return { days, kpis: kpis.rows[0], byDay: byDay.rows, byHour: byHour.rows, byAgent: byAgent.rows, byCategory: byCategory.rows };
   });
 
   app.get<{ Params: { id: string } }>('/calls/:id', async (req, reply) => {
@@ -97,7 +169,43 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
     return reply.type('audio/wav').send(createReadStream(file));
   });
 
-  /** Appel manqué : "je m'en occupe / c'est rappelé". */
+  /**
+   * Appel manqué : "Je m'en occupe". Évite que deux collègues rappellent le même client.
+   * Si un autre agent l'a déjà pris en charge, il faut confirmer (force) pour le reprendre.
+   */
+  app.post<{ Params: { id: string }; Body: { assign?: boolean; force?: boolean } }>('/calls/:id/assign', async (req, reply) => {
+    const id = Number(req.params.id);
+    if (req.body?.assign === false) {
+      await pool.query('UPDATE calls SET assigned_to = NULL, assigned_at = NULL WHERE id = $1', [id]);
+    } else {
+      const { rows } = await pool.query(
+        `UPDATE calls SET assigned_to = $2, assigned_at = now()
+         WHERE id = $1 AND (assigned_to IS NULL OR assigned_to = $2 OR $3) RETURNING id`,
+        [id, req.user.id, !!req.body?.force],
+      );
+      if (!rows[0]) {
+        const call = await getCall(id);
+        return reply.code(409).send({ error: `${call?.assigned_name ?? 'Un collègue'} s'en occupe déjà`, assigned_name: call?.assigned_name });
+      }
+    }
+    const call = await getCall(id);
+    realtime.broadcast('call', call);
+    return call;
+  });
+
+  /** Catégorie de l'appel (liste définie dans Réglages), ou null pour l'enlever. */
+  app.put<{ Params: { id: string }; Body: { category: string | null } }>('/calls/:id/category', async (req, reply) => {
+    const category = req.body?.category ?? null;
+    if (category !== null && !(await getSettings()).categories.includes(category)) {
+      return reply.code(400).send({ error: 'Catégorie inconnue' });
+    }
+    await pool.query('UPDATE calls SET category = $2 WHERE id = $1', [req.params.id, category]);
+    const call = await getCall(Number(req.params.id));
+    realtime.broadcast('call', call);
+    return call;
+  });
+
+  /** Appel manqué : "c'est rappelé" (ou annulation). */
   app.post<{ Params: { id: string } }>('/calls/:id/callback', async (req) => {
     await pool.query(
       `UPDATE calls SET callback_by = CASE WHEN callback_at IS NULL THEN $2::int END,

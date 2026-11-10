@@ -11,13 +11,13 @@ export async function internalRoutes(app: FastifyInstance, { tracker }: { tracke
     if ((req.query as { token?: string }).token !== config.internalToken) return reply.code(403).send('');
   });
 
-  /** Ouvert ou fermé ? Réponse "open-25-1" : état, secondes de sonnerie, messagerie (1/0). */
+  /** Ouvert ou fermé ? Réponse "open-25-1-120" : état, secondes de sonnerie, messagerie (1/0), attente max en file. */
   app.get<{ Querystring: { linkedid?: string } }>('/internal/route', async (req, reply) => {
     const s = await getSettings();
     const open = isOpen(s);
     if (!open && req.query.linkedid) await tracker.markAfterHours(req.query.linkedid);
     reply.type('text/plain');
-    return `${open ? 'open' : 'closed'}-${s.ringSeconds}-${s.voicemail ? 1 : 0}`;
+    return `${open ? 'open' : 'closed'}-${s.ringSeconds}-${s.voicemail ? 1 : 0}-${s.queueSeconds}`;
   });
 
   /** L'appel part sur l'annonce et la messagerie (personne n'a décroché, ou hotline fermée). */
@@ -25,6 +25,15 @@ export async function internalRoutes(app: FastifyInstance, { tracker }: { tracke
     if (req.query.linkedid) await tracker.toMessage(req.query.linkedid);
     reply.type('text/plain');
     return 'ok';
+  });
+
+  /** Nombre d'agents disponibles mais en communication : s'il y en a, l'appelant patiente en file. */
+  app.get('/internal/busy-count', async (_req, reply) => {
+    const busy = tracker.busyAgents();
+    const { rows } = await pool.query('SELECT id FROM agents WHERE active');
+    const n = rows.filter((a) => busy.has(a.id) && realtime.isOnline(a.id) && realtime.getPresence(a.id) === 'available').length;
+    reply.type('text/plain');
+    return String(n);
   });
 
   /** Agents à faire sonner : connectés, disponibles et pas déjà en ligne. Ex : "alice,bob" */

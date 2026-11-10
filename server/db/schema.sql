@@ -62,3 +62,9 @@ CREATE TABLE IF NOT EXISTS settings (
 -- v0.2 : appels hors horaires et messages vocaux
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS after_hours   BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS voicemail_sec INT;    -- durée du message vocal laissé
+
+-- v0.3 : prise en charge des rappels et catégories d'appel
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS assigned_to INT REFERENCES agents(id) ON DELETE SET NULL; -- "je m'en occupe"
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS category    TEXT;
+CREATE INDEX IF NOT EXISTS calls_category_idx ON calls (category);

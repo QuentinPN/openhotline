@@ -37,6 +37,7 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
   const [saved, setSaved] = useState<HotlineSettings | null>(null);
   const [s, setS] = useState<HotlineSettings | null>(null);
   const [newDate, setNewDate] = useState('');
+  const [newCategory, setNewCategory] = useState('');
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
 
@@ -181,6 +182,50 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
             Proposer de laisser un message vocal (écoutable dans l'historique des appels)
           </label>
         </section>
+
+        <section className="card stack">
+          <h2>File d'attente</h2>
+          <p className="muted small">
+            Quand tous les agents disponibles sont déjà en ligne, l'appelant entend l'annonce d'attente puis de la musique, et
+            les agents sonnent dès que l'un d'eux se libère. Au-delà de la durée maximale, il passe à la messagerie.
+          </p>
+          <label className="check">
+            <input type="checkbox" checked={s.queueSeconds > 0} onChange={(e) => update({ queueSeconds: e.target.checked ? 120 : 0 })} />
+            Faire patienter les appelants
+          </label>
+          {s.queueSeconds > 0 && (
+            <label className="inline">
+              Attente maximale
+              <input type="number" min={10} max={600} step={10} value={s.queueSeconds} onChange={(e) => update({ queueSeconds: Number(e.target.value) })} />
+              secondes
+            </label>
+          )}
+        </section>
+
+        <section className="card stack">
+          <h2>Motifs d'appel</h2>
+          <p className="muted small">Proposés aux agents pendant l'appel, puis utilisés dans les statistiques.</p>
+          <ul className="chips">
+            {s.categories.map((c) => (
+              <li key={c}>
+                {c}
+                <button className="icon-btn" title="Retirer" onClick={() => update({ categories: s.categories.filter((x) => x !== c) })}><X size={14} /></button>
+              </li>
+            ))}
+          </ul>
+          <form
+            className="row wrap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const c = newCategory.trim();
+              if (c && !s.categories.includes(c)) update({ categories: [...s.categories, c] });
+              setNewCategory('');
+            }}
+          >
+            <input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="Nouveau motif" maxLength={40} style={{ width: 'auto', flex: 1 }} />
+            <button className="btn" disabled={!newCategory.trim()}><Plus size={16} /> Ajouter</button>
+          </form>
+        </section>
       </fieldset>
 
       {isAdmin && (
@@ -213,6 +258,14 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
           when={`Jouée pendant les horaires, quand personne n'a décroché au bout de ${saved.ringSeconds} secondes.`}
           suggestion={`Bonjour, vous êtes bien sur la hotline de ${company}. Tous nos conseillers sont actuellement occupés. ${vmText}`}
           hasCustom={saved.greetings.unavailable}
+          onChange={onGreetingChange}
+        />
+        <GreetingCard
+          kind="queue"
+          title="Attente en file"
+          when="Jouée une fois quand tous les agents sont en ligne, avant la musique d'attente."
+          suggestion={`Bonjour, vous êtes bien sur la hotline de ${company}. Tous nos conseillers sont en ligne : merci de patienter, nous prenons votre appel dans un instant.`}
+          hasCustom={saved.greetings.queue}
           onChange={onGreetingChange}
         />
       </fieldset>

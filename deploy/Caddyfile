@@ -1,4 +1,9 @@
 {$DOMAIN} {
+	# Routes réservées à Asterisk : jamais exposées
+	handle /api/internal/* {
+		respond 404
+	}
+
 	# API + temps réel  ->  https://DOMAIN/api/...  et  wss://DOMAIN/api/ws
 	handle_path /api/* {
 		reverse_proxy api:3000
