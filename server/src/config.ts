@@ -51,6 +51,8 @@ const rpId = (() => {
 export const config = {
   port: Number(env('PORT', '3000')),
   host: env('HOST', '0.0.0.0'),
+  // Proxys approuvés pour X-Forwarded-For (syntaxe proxy-addr : IP, CIDR, loopback/linklocal/uniquelocal, séparés par des virgules)
+  trustProxy: env('TRUST_PROXY', 'loopback,uniquelocal'),
   databaseUrl: env('DATABASE_URL', 'postgres://openhotline:openhotline@localhost:5432/openhotline'),
   jwtSecret: secret('JWT_SECRET', 'dev-secret-a-changer'),
   corsOrigin,

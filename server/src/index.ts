@@ -40,8 +40,8 @@ declare module 'fastify' {
   }
 }
 
-// trustProxy : l'API est derrière nginx/Caddy, req.ip = adresse réelle du client (anti-devinette de mot de passe)
-const app = Fastify({ loggerInstance: logger, trustProxy: true, disableRequestLogging: true });
+// trustProxy : seuls les proxys locaux (nginx/Caddy) sont crus ; un client direct ne peut pas choisir son adresse (anti-devinette)
+const app = Fastify({ loggerInstance: logger, trustProxy: config.trustProxy, disableRequestLogging: true });
 
 // Requêtes HTTP : niveau debug (erreurs serveur en error), avec l'agent concerné
 app.addHook('onResponse', async (req, reply) => {
