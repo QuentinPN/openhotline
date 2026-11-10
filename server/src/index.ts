@@ -1,7 +1,6 @@
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
 import websocket from '@fastify/websocket';
-import bcrypt from 'bcryptjs';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { AmiClient } from './ami.js';
 import { syncAgentsToAsterisk } from './asteriskSync.js';
@@ -13,7 +12,7 @@ import { getSettings } from './settings.js';
 import { migrate, pool } from './db.js';
 import { realtime } from './realtime.js';
 import { agentRoutes } from './routes/agents.js';
-import { activeAgent, authRoutes, randomSecret } from './routes/auth.js';
+import { activeAgent, authRoutes, hashPassword, randomSecret } from './routes/auth.js';
 import { callRoutes } from './routes/calls.js';
 import { companyRoutes } from './routes/companies.js';
 import { contactRoutes } from './routes/contacts.js';
@@ -116,7 +115,7 @@ if (rows[0].n === 0) {
   await pool.query(
     `INSERT INTO agents (username, display_name, password_hash, sip_password, is_admin)
      VALUES ($1, 'Administrateur', $2, $3, true)`,
-    [config.admin.username, await bcrypt.hash(config.admin.password, 10), randomSecret()],
+    [config.admin.username, await hashPassword(config.admin.password), randomSecret()],
   );
   app.log.info(`Compte admin "${config.admin.username}" créé`);
 }

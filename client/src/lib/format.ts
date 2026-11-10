@@ -36,3 +36,10 @@ export function formatDate(iso: string): string {
 
 /** 1 appel, 2 appels */
 export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
+
+/** Jour AAAA-MM-JJ -> texte français (midi : pas de décalage de jour selon le fuseau). */
+export const formatDay = (d: string, options: Intl.DateTimeFormatOptions) =>
+  new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', options);
+
+/** Saisie « un par ligne » (ou séparée par , ;) -> valeurs non vides. */
+export const splitList = (s: string) => s.split(/[\n,;]/).map((x) => x.trim()).filter(Boolean);

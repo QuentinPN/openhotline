@@ -24,6 +24,13 @@ async function isFollowUpEligible(id: number) {
   return !!rows[0];
 }
 
+/** Appel à jour, diffusé aux autres clients puis renvoyé. */
+async function publishCall(id: number) {
+  const call = await getCall(id);
+  realtime.broadcast('call', call);
+  return call;
+}
+
 export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: CallTracker }) {
   app.addHook('preHandler', app.auth);
   // Identifiant d'appel non numérique : 404 plutôt qu'une erreur SQL (500)
@@ -190,9 +197,7 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
       req.user.id,
       body,
     ]);
-    const call = await getCall(Number(req.params.id));
-    realtime.broadcast('call', call);
-    return call;
+    return publishCall(Number(req.params.id));
   });
 
   /** Appli Android : prendre l'appel qui sonne (après "Décrocher" dans la notification). */
@@ -232,9 +237,7 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
       if (!(await isFollowUpEligible(id))) return reply.code(409).send({ error: FOLLOW_UP_ERROR });
       return reply.code(409).send({ error: `${call?.assigned_name ?? 'Un collègue'} s'en occupe déjà`, assigned_name: call?.assigned_name });
     }
-    const call = await getCall(id);
-    realtime.broadcast('call', call);
-    return call;
+    return publishCall(id);
   });
 
   /** Catégorie de l'appel (liste définie dans Réglages), ou null pour l'enlever. */
@@ -263,8 +266,6 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
       if (!(await getCall(Number(req.params.id)))) return reply.code(404).send({ error: 'Appel introuvable' });
       return reply.code(409).send({ error: FOLLOW_UP_ERROR });
     }
-    const call = await getCall(Number(req.params.id));
-    realtime.broadcast('call', call);
-    return call;
+    return publishCall(Number(req.params.id));
   });
 }

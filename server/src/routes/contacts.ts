@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { pool } from '../db.js';
-import { normalizeNumber } from '../phone.js';
+import { normalizeNumber, normalizeNumbers } from '../phone.js';
 import { realtime } from '../realtime.js';
 
 type ContactBody = { name: string; company_id?: number | null; phones: string[]; email?: string; notes?: string };
@@ -8,7 +8,7 @@ type ContactBody = { name: string; company_id?: number | null; phones: string[];
 const clean = (b: ContactBody) => ({
   name: String(b?.name ?? '').trim(),
   company_id: b?.company_id ? Number(b.company_id) : null,
-  phones: [...new Set((b?.phones ?? []).map(normalizeNumber).filter((p): p is string => !!p))],
+  phones: normalizeNumbers(b?.phones ?? []),
   email: b?.email?.trim() || null,
   notes: b?.notes?.trim() || null,
 });

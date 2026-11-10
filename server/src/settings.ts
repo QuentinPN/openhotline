@@ -1,3 +1,4 @@
+import { cleanEmails, uniqueTrimmed } from './emails.js';
 import { pool } from './db.js';
 
 export type Range = { from: string; to: string };
@@ -79,13 +80,11 @@ export function validateSettings(input: any, base: HotlineSettings = DEFAULT_SET
   if (!(ringSeconds >= 10 && ringSeconds <= 120)) throw new Error('Durée de sonnerie : entre 10 et 120 secondes');
   const queueSeconds = Math.round(Number(s.queueSeconds));
   if (!(queueSeconds >= 0 && queueSeconds <= 600)) throw new Error("Durée d'attente : entre 0 et 600 secondes");
-  const categories = [...new Set((Array.isArray(s.categories) ? s.categories : []).map((c) => String(c).trim()).filter(Boolean))];
+  const categories = uniqueTrimmed(Array.isArray(s.categories) ? s.categories : []);
   if (categories.length > 15 || categories.some((c) => c.length > 40)) throw new Error('15 catégories maximum, de 40 caractères chacune');
   const wrapUpSeconds = Math.round(Number(s.wrapUpSeconds));
   if (!(wrapUpSeconds >= 0 && wrapUpSeconds <= 120)) throw new Error("Temps après appel : entre 0 et 120 secondes");
-  const alertEmails = [...new Set((s.alertEmails ?? []).map((e) => String(e).trim()).filter(Boolean))];
-  const badEmail = alertEmails.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
-  if (badEmail) throw new Error(`Adresse e-mail invalide : ${badEmail}`);
+  const alertEmails = cleanEmails(s.alertEmails ?? []);
   const months = (v: unknown, label: string) => {
     const n = Math.round(Number(v));
     if (!(n >= 0 && n <= 120)) throw new Error(`${label} : entre 0 (illimité) et 120 mois`);

@@ -1,6 +1,7 @@
 import { CalendarPlus, Plus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type HotlineSettings, type Range, type Weekday } from '../lib/api';
+import { formatDay } from '../lib/format';
 import { frenchHolidays } from '../lib/holidays';
 import { GreetingCard } from './GreetingCard';
 
@@ -20,8 +21,7 @@ const MODES: { id: HotlineSettings['mode']; label: string }[] = [
   { id: 'closed', label: 'Forcer fermée' },
 ];
 
-const formatDay = (d: string) =>
-  new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+const fullDay = (d: string) => formatDay(d, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
 
 /** Résumé lisible des horaires, réutilisé dans le texte d'annonce suggéré. */
 function hoursSummary(s: HotlineSettings) {
@@ -162,7 +162,7 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
             <ul className="chips">
               {upcoming.map((d) => (
                 <li key={d}>
-                  {formatDay(d)}
+                  {fullDay(d)}
                   <button className="icon-btn" title="Retirer" onClick={() => update({ closedDates: s.closedDates.filter((x) => x !== d) })}><X size={14} /></button>
                 </li>
               ))}
