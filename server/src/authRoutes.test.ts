@@ -24,3 +24,42 @@ test('login : des requêtes parallèles ne contournent pas le verrouillage (B30)
   assert.equal(codes.filter((c) => c === 401).length, 5);
   assert.equal(codes.filter((c) => c === 429).length, 7);
 });
+
+test('login avec TOTP actif : mfaRequired, jeton intermédiaire refusé comme session, code TOTP accepté', async () => {
+  const { generateSecret, generateSync } = await import('otplib');
+  const hash = await bcrypt.hash('bon-mot-de-passe', 4);
+  const secret = generateSecret();
+  const agent = { id: 7, username: 'b', password_hash: hash, token_version: 0, totp_enabled: true, totp_secret: secret, sip_password: 'x' };
+  let lastStep = -1; // simule agents.totp_last_step (anti-rejeu)
+  (pool as any).query = async (sql: string, params: any[] = []) => {
+    if (sql.startsWith('UPDATE agents SET totp_last_step')) {
+      if (params[1] <= lastStep) return { rowCount: 0, rows: [] };
+      lastStep = params[1];
+      return { rowCount: 1, rows: [] };
+    }
+    return { rows: sql.includes('FROM agents') ? [agent] : [] };
+  };
+  const app = Fastify();
+  await app.register((await import('@fastify/jwt')).default, { secret: 'x' });
+  await app.register(authRoutes);
+  const login = await app.inject({ method: 'POST', url: '/auth/login', payload: { username: 'b', password: 'bon-mot-de-passe' } });
+  const body = login.json();
+  assert.equal(body.mfaRequired, true);
+  assert.equal(body.token, undefined);
+  // Le jeton intermédiaire ne doit jamais ouvrir une session (app.auth, /ws, device-token passent par activeAgent)
+  const { activeAgent } = await import('./routes/auth.js');
+  assert.equal(await activeAgent(7, 0, app.jwt.decode<any>(body.mfaToken).purpose), null);
+  assert.deepEqual((await activeAgent(7, 0))?.id, 7);
+  const bad = await app.inject({ method: 'POST', url: '/auth/login/totp', payload: { mfaToken: body.mfaToken, code: '000000' } });
+  assert.equal(bad.statusCode, 401);
+  const ok = await app.inject({ method: 'POST', url: '/auth/login/totp', payload: { mfaToken: body.mfaToken, code: generateSync({ secret }) } });
+  assert.equal(ok.statusCode, 200);
+  assert.ok(ok.json().token);
+  // Anti-rejeu : le même code, dans le même pas de 30 s, est refusé
+  const login2 = await app.inject({ method: 'POST', url: '/auth/login', payload: { username: 'b', password: 'bon-mot-de-passe' } });
+  const replay = await app.inject({ method: 'POST', url: '/auth/login/totp', payload: { mfaToken: login2.json().mfaToken, code: generateSync({ secret }) } });
+  assert.equal(replay.statusCode, 401);
+  // Un jeton de session normal n'est pas un jeton intermédiaire
+  const session = await app.inject({ method: 'POST', url: '/auth/login/totp', payload: { mfaToken: ok.json().token, code: generateSync({ secret }) } });
+  assert.equal(session.statusCode, 401);
+});

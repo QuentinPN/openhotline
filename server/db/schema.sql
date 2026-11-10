@@ -118,3 +118,27 @@ UPDATE contacts SET company = NULL WHERE company_id IS NOT NULL AND company IS N
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS last_agent_id INT REFERENCES agents(id) ON DELETE SET NULL;
 -- Rattrapage limité aux appels décrochés : un sortant non décroché garde last_agent_id NULL et n'est pas réécrit à chaque démarrage
 UPDATE calls SET last_agent_id = agent_id WHERE last_agent_id IS NULL AND agent_id IS NOT NULL AND answered_at IS NOT NULL;
+
+-- v0.7 : 2FA TOTP (secret en attente tant que l'agent n'a pas saisi un premier code valide) et passkeys WebAuthn
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS totp_pending_secret TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS totp_last_step BIGINT; -- dernier pas TOTP accepté (anti-rejeu)
+CREATE TABLE IF NOT EXISTS agent_recovery_codes (
+  id SERIAL PRIMARY KEY,
+  agent_id INT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL, -- sha256 du code normalisé
+  used_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS agent_recovery_codes_agent_idx ON agent_recovery_codes (agent_id);
+CREATE TABLE IF NOT EXISTS agent_passkeys (
+  id TEXT PRIMARY KEY, -- identifiant du credential en base64url
+  agent_id INT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  public_key BYTEA NOT NULL,
+  counter BIGINT NOT NULL DEFAULT 0,
+  transports TEXT[],
+  name TEXT NOT NULL DEFAULT 'Passkey',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS agent_passkeys_agent_idx ON agent_passkeys (agent_id);

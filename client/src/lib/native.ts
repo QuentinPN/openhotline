@@ -7,6 +7,10 @@ type AndroidBridge = {
   changeServer(): void;
   /** Plus d'appel en cours (absente des anciennes versions de l'appli) */
   onCallEnded?(): void;
+  /** Passkeys par le pont (repli quand le WebView ne gère pas WebAuthn) ; absentes des anciennes versions */
+  nativePasskeys?(): boolean;
+  passkeyCreate?(requestId: string, optionsJson: string): void;
+  passkeyGet?(requestId: string, optionsJson: string): void;
 };
 
 export const android: AndroidBridge | undefined = (window as unknown as { OpenHotlineAndroid?: AndroidBridge }).OpenHotlineAndroid;

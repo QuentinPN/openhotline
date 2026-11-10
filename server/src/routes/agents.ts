@@ -4,6 +4,7 @@ import { syncAgentsToAsterisk } from '../asteriskSync.js';
 import { pool } from '../db.js';
 import { parseId } from '../ids.js';
 import { realtime } from '../realtime.js';
+import { clearMfa } from '../mfa.js';
 import { hashPassword, randomSecret } from './auth.js';
 
 const RESERVED = new Set(['ovh', 'admin-api', 's']);
@@ -27,7 +28,7 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
     // ?all=1 (administrateurs uniquement) : inclut les agents désactivés, pour l'écran Équipe
     const all = req.query.all === '1' && req.user.isAdmin;
     const { rows } = await pool.query(
-      `SELECT id, username, display_name, is_admin${all ? ', active' : ''} FROM agents ${all ? '' : 'WHERE active'} ORDER BY display_name`,
+      `SELECT id, username, display_name, is_admin, (totp_enabled OR EXISTS (SELECT 1 FROM agent_passkeys p WHERE p.agent_id = agents.id)) AS "mfaEnabled"${all ? ', active' : ''} FROM agents ${all ? '' : 'WHERE active'} ORDER BY display_name`,
     );
     return rows.map((a) => ({ ...a, online: realtime.isOnline(a.id), status: realtime.getPresence(a.id) }));
   });
@@ -119,6 +120,17 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       return { ok: true };
     },
   );
+
+  /** Administrateur : retire la 2FA et les passkeys d'un agent (téléphone perdu) ; ses sessions sont invalidées. */
+  app.delete<{ Params: { id: string } }>('/agents/:id/mfa', { preHandler: [app.auth, app.adminOnly] }, async (req, reply) => {
+    const id = parseId(req.params.id);
+    if (id === null) return reply.code(400).send({ error: 'Identifiant invalide' });
+    const { rowCount } = await pool.query('UPDATE agents SET token_version = token_version + 1 WHERE id = $1', [id]);
+    if (!rowCount) return reply.code(404).send({ error: 'Agent introuvable' });
+    await clearMfa(id);
+    realtime.disconnectAgent(id);
+    return { ok: true };
+  });
 
   /** Réactive un agent désactivé avec un nouveau mot de passe ; les anciennes sessions sont invalidées. */
   app.post<{ Params: { id: string }; Body: { password: string } }>(

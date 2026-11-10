@@ -18,6 +18,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -32,6 +35,9 @@ public class MainActivity extends Activity {
     static volatile boolean inForeground;
 
     private WebView web;
+    private WebBridge bridge;
+    /** Passkeys : true = pont natif (CredentialManager) car le WebView ne gère pas WebAuthn lui-même */
+    boolean passkeysViaBridge;
     private PermissionRequest pendingMicRequest;
     /** Appel à prendre (linkedid), après "Décrocher" dans la notification. Lu par l'appli web. */
     final AtomicReference<String> pendingClaim = new AtomicReference<>();
@@ -50,7 +56,14 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUserAgentString(s.getUserAgentString() + " OpenHotlineAndroid/0.2");
-        web.addJavascriptInterface(new WebBridge(this), "OpenHotlineAndroid");
+        // Passkeys : WebAuthn natif du WebView si possible, sinon repli par le pont (WebBridge.passkeyCreate / passkeyGet)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+            WebSettingsCompat.setWebAuthenticationSupport(s, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
+        } else {
+            passkeysViaBridge = true;
+        }
+        bridge = new WebBridge(this);
+        web.addJavascriptInterface(bridge, "OpenHotlineAndroid");
 
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest request) {
@@ -84,6 +97,11 @@ public class MainActivity extends Activity {
         handleIntent(getIntent());
         askBasicPermissions();
         loadApp();
+    }
+
+    /** Exécute du JavaScript dans la page (thread UI uniquement). */
+    void evalJs(String js) {
+        web.evaluateJavascript(js, null);
     }
 
     void loadApp() {
@@ -170,6 +188,12 @@ public class MainActivity extends Activity {
         // onStop (et non onPause) : un dialogue ou le multi-fenêtre met en pause sans cacher l'appli
         inForeground = false;
         super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (bridge != null) bridge.cancelPending();
+        super.onDestroy();
     }
 
     @Override

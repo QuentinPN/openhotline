@@ -78,6 +78,14 @@ ASTERISK_GENERATED_DIR=/etc/asterisk/generated
 SIP_WS_URL='wss://$DOMAIN/sip'
 SIP_DOMAIN='$DOMAIN'
 CORS_ORIGIN='https://$DOMAIN'
+WEBAUTHN_RP_ID='$DOMAIN'
+WEBAUTHN_ORIGIN='https://$DOMAIN'
+
+# Passkeys dans l'app Android (facultatif) : applicationId et empreinte(s) SHA-256 du certificat de signature
+# (séparées par des virgules). Empreinte : keytool -list -v -keystore <keystore>, ou console Play
+# (Intégrité de l'appli > Signature d'appli) pour la signature Play.
+# ANDROID_PACKAGE=''
+# ANDROID_CERT_SHA256='AA:BB:...'
 
 # Envoi des rapports mensuels par e-mail (facultatif) : décommenter et compléter
 # SMTP_HOST='ssl0.ovh.net'

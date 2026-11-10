@@ -9,6 +9,11 @@
 		reverse_proxy api:3000
 	}
 
+	# Liaison de l'app Android (passkeys) : servie par l'API
+	handle /.well-known/assetlinks.json {
+		reverse_proxy api:3000
+	}
+
 	# WebSocket SIP des softphones  ->  wss://DOMAIN/sip
 	handle /sip {
 		rewrite * /ws
