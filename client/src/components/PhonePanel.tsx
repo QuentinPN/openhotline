@@ -52,6 +52,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   const [pickedId, setPickedId] = useState<number | null>(null); // contact choisi parmi plusieurs possibles
   const [showKeypad, setShowKeypad] = useState(false);
   const [showTransfer, setShowTransfer] = useState(false);
+  const [transferTo, setTransferTo] = useState<Agent | null>(null); // choisi, en attente de confirmation
   const [note, setNote] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
   const wrapLeft = wrapUntil ? Math.ceil((new Date(wrapUntil).getTime() - Date.now()) / 1000) : 0;
@@ -63,11 +64,13 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+      // Entrée sur un bouton, une ligne ou dans une fenêtre garde son action : elle ne décroche pas
+      const onControl = !!t?.closest('button, a, [role="button"], [role="dialog"]');
       const s = softphone.current;
       const state = call?.state;
       const handled = () => e.preventDefault();
 
-      if (e.key === 'F9' || (e.key === 'Enter' && !typing && state === 'incoming')) {
+      if (e.key === 'F9' || (e.key === 'Enter' && !typing && !onControl && state === 'incoming')) {
         if (state === 'incoming') void s?.answer();
         else if (!call && number.trim()) void s?.dial(number.trim());
         return handled();
@@ -147,6 +150,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
     setNoteSaved(false);
     setShowKeypad(false);
     setShowTransfer(false);
+    setTransferTo(null);
   }, [call]);
 
   const saveNote = async () => {
@@ -248,7 +252,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
             <button className={`ctrl ${showKeypad ? 'on' : ''}`} onClick={() => setShowKeypad((v) => !v)}>
               <Grid3x3 /> Clavier
             </button>
-            <button className={`ctrl ${showTransfer ? 'on' : ''}`} onClick={() => setShowTransfer((v) => !v)}>
+            <button className={`ctrl ${showTransfer ? 'on' : ''}`} onClick={() => { setShowTransfer((v) => !v); setTransferTo(null); }}>
               <ArrowRightLeft /> Transférer
             </button>
           </div>
@@ -264,13 +268,29 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
 
         {showTransfer && (
           <div className="transfer">
-            <p className="small muted">Transférer à un collègue connecté :</p>
-            {agents.length === 0 && <p className="small">Personne d'autre n'est connecté.</p>}
-            {agents.map((a) => (
-              <button key={a.id} className="btn block" onClick={() => sp()?.transfer(a.username)}>
-                {a.display_name} {a.status === 'pause' && <span className="muted small">(pause)</span>}
-              </button>
-            ))}
+            {transferTo ? (
+              // Confirmation : un clic de travers ne doit pas faire perdre l'appel
+              <>
+                <p className="small">Transférer l'appel à <strong>{transferTo.display_name}</strong> ?</p>
+                <div className="row end">
+                  <button className="btn ghost" onClick={() => setTransferTo(null)}>Annuler</button>
+                  <button className="btn primary" onClick={() => sp()?.transfer(transferTo.username)}>
+                    <ArrowRightLeft size={16} /> Transférer
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="small muted">Transférer à un collègue connecté :</p>
+                {agents.length === 0 && <p className="small">Personne d'autre n'est connecté.</p>}
+                {/* Collègues disponibles d'abord */}
+                {[...agents].sort((a, b) => Number(a.status === 'pause') - Number(b.status === 'pause')).map((a) => (
+                  <button key={a.id} className="btn block" onClick={() => setTransferTo(a)}>
+                    {a.display_name} {a.status === 'pause' && <span className="muted small">(pause)</span>}
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         )}
 

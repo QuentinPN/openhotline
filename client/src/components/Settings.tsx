@@ -4,6 +4,7 @@ import { api, type HotlineSettings, type Range, type Weekday } from '../lib/api'
 import { formatDay } from '../lib/format';
 import { frenchHolidays } from '../lib/holidays';
 import { GreetingCard } from './GreetingCard';
+import { LoadError } from './LoadError';
 
 const DAYS: [Weekday, string][] = [
   ['1', 'Lundi'],
@@ -40,15 +41,19 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
   const [newCategory, setNewCategory] = useState('');
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+  const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
-    api<HotlineSettings>('/settings').then((x) => {
-      setSaved(x);
-      setS(x);
-    });
-  }, []);
+  const load = () =>
+    api<HotlineSettings>('/settings')
+      .then((x) => {
+        setSaved(x);
+        setS(x);
+        setLoadError('');
+      })
+      .catch((e) => setLoadError(`Impossible de charger les réglages : ${(e as Error).message}`));
+  useEffect(() => void load(), []);
 
-  if (!s || !saved) return <p className="muted">Chargement…</p>;
+  if (!s || !saved) return loadError ? <LoadError error={loadError} onRetry={() => void load()} /> : <p className="muted">Chargement…</p>;
 
   const dirty = JSON.stringify({ ...s, greetings: 0, openNow: 0 }) !== JSON.stringify({ ...saved, greetings: 0, openNow: 0 });
   const update = (patch: Partial<HotlineSettings>) => {

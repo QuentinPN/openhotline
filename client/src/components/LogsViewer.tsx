@@ -1,6 +1,7 @@
 import { Download, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, apiObjectUrl } from '../lib/api';
+import { activable } from '../lib/a11y';
 
 type LogEntry = { time: string; level: string; msg: string; mod?: string; agent?: string; source?: string; [k: string]: unknown };
 
@@ -89,7 +90,7 @@ export function LogsViewer() {
           const { time, level: lv, msg, mod, agent: ag, source, ...rest } = e;
           const hasDetails = Object.keys(rest).length > 0;
           return (
-            <div key={i} className={`log-line lv-${lv}`} onClick={() => hasDetails && setOpen(open === i ? null : i)}>
+            <div key={i} className={`log-line lv-${lv}`} {...(hasDetails ? { ...activable(() => setOpen(open === i ? null : i)), 'aria-expanded': open === i } : {})}>
               <span className="log-time">{fmtTime(time)}</span>
               <span className={`log-level lv-${lv}`}>{lv}</span>
               <span className="log-mod">{file === 'clients' ? `${ag ?? '?'} · ${source ?? ''}` : mod ?? ''}</span>

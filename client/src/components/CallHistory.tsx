@@ -1,9 +1,12 @@
 import { Hand, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, StickyNote, UserPlus, Voicemail } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, type Call, type Me, type Stats } from '../lib/api';
+import { api, claimCallback, type Call, type Me, type Stats } from '../lib/api';
+import { activable } from '../lib/a11y';
 import { callContactLabel } from '../lib/callerLabel';
+import { notifyError } from '../lib/dialogs';
 import { canFollowUp } from '../lib/followUp';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
+import { LoadError } from './LoadError';
 
 type Filter = 'all' | 'callback' | 'mine' | 'voicemail' | 'missed' | 'inbound' | 'outbound';
 const FILTERS: { id: Filter; label: string }[] = [
@@ -72,6 +75,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
   const [calls, setCalls] = useState<Call[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState('');
 
   const load = async (before?: string) => {
     setLoading(true);
@@ -80,6 +84,9 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
       const rows = await api<Call[]>(`/calls?${params}`);
       setCalls((prev) => (before ? [...prev, ...rows] : rows));
       setHasMore(rows.length === 50);
+      setError('');
+    } catch (e) {
+      setError(`Impossible de charger les appels : ${(e as Error).message}`);
     } finally {
       setLoading(false);
     }
@@ -139,9 +146,11 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
         </div>
       </div>
 
+      {error && <LoadError error={error} onRetry={() => void load()} />}
+      {loading && calls.length === 0 && !error && <p className="muted">Chargement…</p>}
       <ul className="list">
         {calls.map((c) => (
-          <li key={c.id} className={`list-row clickable ${selectedId === c.id ? 'selected' : ''} ${c.status === 'missed' && !c.callback_at ? 'attention' : ''}`} onClick={() => onSelect(c.id)}>
+          <li key={c.id} className={`list-row clickable ${selectedId === c.id ? 'selected' : ''} ${c.status === 'missed' && !c.callback_at ? 'attention' : ''}`} {...activable(() => onSelect(c.id))}>
             <CallIcon call={c} />
             <div className="grow">
               <div className="title">
@@ -164,7 +173,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
             <span className="muted small nowrap">{formatDate(c.started_at)}</span>
             <div className="row-actions" onClick={(e) => e.stopPropagation()}>
               {canFollowUp(c) && c.number && !c.callback_at && !c.assigned_to && (
-                <button className="icon-btn" title="Je m'en occupe" onClick={() => api(`/calls/${c.id}/assign`, { body: { assign: true } }).catch((e) => alert((e as Error).message))}>
+                <button className="icon-btn" title="Je m'en occupe" onClick={() => void claimCallback(c.id, 'Reprendre ce rappel ?', 'Reprendre').catch(notifyError)}>
                   <Hand size={18} />
                 </button>
               )}
@@ -182,7 +191,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
           </li>
         ))}
       </ul>
-      {!loading && calls.length === 0 && <p className="empty">Aucun appel.</p>}
+      {!loading && !error && calls.length === 0 && <p className="empty">Aucun appel.</p>}
       {hasMore && (
         <button className="btn ghost center" disabled={loading} onClick={() => load(calls[calls.length - 1]?.started_at)}>
           Afficher plus

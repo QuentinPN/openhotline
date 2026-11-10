@@ -1,6 +1,7 @@
 import { KeyRound, RotateCcw, Trash2, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, type Agent, type Me } from '../lib/api';
+import { api, PASSWORD_MIN_LENGTH, type Agent, type Me } from '../lib/api';
+import { askPassword, confirmDialog, notify, notifyError } from '../lib/dialogs';
 
 type Props = { me: Me; agents: Agent[]; busyIds: Set<number | null>; onChanged: () => void };
 
@@ -41,31 +42,32 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
 
   const changePassword = async (a: Agent) => {
     const who = a.id === me.id ? 'votre compte' : a.display_name;
-    const password = prompt(`Nouveau mot de passe pour ${who} (8 caractères minimum) :`);
+    const password = await askPassword({ title: `Nouveau mot de passe pour ${who}` });
     if (!password) return;
-    try {
-      await api(`/agents/${a.id}/password`, { method: 'PUT', body: { password } });
-      alert('Mot de passe modifié.');
-    } catch (err) {
-      alert((err as Error).message);
-    }
+    api(`/agents/${a.id}/password`, { method: 'PUT', body: { password } })
+      .then(() => notify('Mot de passe modifié.', 'ok'))
+      .catch(notifyError);
   };
 
   const reactivate = async (a: Agent) => {
-    const password = prompt(`Nouveau mot de passe pour réactiver ${a.display_name} (8 caractères minimum) :`);
+    const password = await askPassword({
+      title: `Réactiver le compte de ${a.display_name}`,
+      message: 'Choisissez-lui un nouveau mot de passe, à lui communiquer.',
+      confirmLabel: 'Réactiver',
+    });
     if (!password) return;
-    try {
-      await api(`/agents/${a.id}/reactivate`, { body: { password } });
-      onChanged();
-    } catch (err) {
-      alert((err as Error).message);
-    }
+    api(`/agents/${a.id}/reactivate`, { body: { password } }).then(onChanged).catch(notifyError);
   };
 
   const remove = async (a: Agent) => {
-    if (!confirm(`Désactiver le compte de ${a.display_name} ? Son historique d'appels est conservé.`)) return;
-    await api(`/agents/${a.id}`, { method: 'DELETE' });
-    onChanged();
+    const ok = await confirmDialog({
+      title: `Désactiver le compte de ${a.display_name} ?`,
+      message: "Son historique d'appels est conservé ; le compte pourra être réactivé.",
+      confirmLabel: 'Désactiver',
+      danger: true,
+    });
+    if (!ok) return;
+    api(`/agents/${a.id}`, { method: 'DELETE' }).then(onChanged).catch(notifyError);
   };
 
   return (
@@ -81,7 +83,7 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
         <form className="card form-grid" onSubmit={create}>
           <label>Nom affiché<input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} /></label>
           <label>Identifiant<input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value.toLowerCase() })} placeholder="ex : alice" /></label>
-          <label>Mot de passe<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="8 caractères minimum" /></label>
+          <label>Mot de passe<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={`${PASSWORD_MIN_LENGTH} caractères minimum`} /></label>
           <label className="check"><input type="checkbox" checked={form.is_admin} onChange={(e) => setForm({ ...form, is_admin: e.target.checked })} /> Administrateur</label>
           {error && <p className="error">{error}</p>}
           <div className="row end"><button className="btn primary">Créer le compte</button></div>

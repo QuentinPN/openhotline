@@ -1,6 +1,7 @@
 import { AlertTriangle, BarChart3, BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBase, setCallActive, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
+import { notify } from '../lib/dialogs';
 import { formatDate, formatNumber } from '../lib/format';
 import { logger, setClientLogLevel } from '../lib/logger';
 import { android } from '../lib/native';
@@ -24,6 +25,9 @@ import { Team } from './Team';
 import { TeamStrip } from './TeamStrip';
 
 type View = 'history' | 'contacts' | 'stats' | 'team' | 'settings' | 'phone';
+
+/** Même seuil que la mise en page mobile de styles.css */
+const MOBILE_QUERY = '(max-width: 900px)';
 
 export function Workspace({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
   const me = session.agent;
@@ -59,7 +63,6 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   useEffect(() => setCallActive(!!phone.call), [phone.call]);
 
   // --- Appli Android : le service natif garde le lien avec le serveur pour sonner écran verrouillé
-  const [notice, setNotice] = useState('');
   useEffect(() => {
     if (!android) return;
     api<{ token: string }>('/auth/device-token', { body: {} })
@@ -76,7 +79,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
       logger.info('Prise de l’appel depuis la notification Android', { linkedid });
       api('/calls/claim', { body: { linkedid } }).catch((e) => {
         logger.warn('Prise de l’appel impossible', { linkedid, error: (e as Error).message });
-        setNotice((e as Error).message);
+        notify((e as Error).message);
       });
     };
     claim();
@@ -93,11 +96,30 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     wasInCall.current = inCall;
   }, [inCall]);
 
+  // Mobile : l'écran téléphone s'affiche quand un appel commence (on peut ensuite consulter les autres pages),
+  // et on revient à la page d'avant quand il se termine
+  const viewBeforeCall = useRef<View | null>(null);
   useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(''), 6000);
-    return () => clearTimeout(t);
-  }, [notice]);
+    if (!matchMedia(MOBILE_QUERY).matches) return;
+    if (inCall) {
+      setView((v) => {
+        viewBeforeCall.current = v === 'phone' ? null : v;
+        return 'phone';
+      });
+    } else if (viewBeforeCall.current) {
+      const previous = viewBeforeCall.current;
+      viewBeforeCall.current = null;
+      setView((v) => (v === 'phone' ? previous : v));
+    }
+  }, [inCall]);
+
+  // L'écran téléphone n'existe qu'en mobile : en élargissant la fenêtre (rotation), on revient aux appels
+  useEffect(() => {
+    const mq = matchMedia(MOBILE_QUERY);
+    const onChange = () => !mq.matches && setView((v) => (v === 'phone' ? 'history' : v));
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // --- Données initiales + temps réel
   const loadAgents = useCallback(() => api<Agent[]>('/agents').then(setAgents).catch(() => {}), []);
@@ -195,7 +217,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     api('/presence', { method: 'PUT', body: { status } }).catch((e) => {
       logger.warn('Changement de statut refusé', { status, error: (e as Error).message });
       apply(previous);
-      setNotice(`Statut non modifié : ${(e as Error).message}`);
+      notify(`Statut non modifié : ${(e as Error).message}`);
     });
   };
   const myCall = Object.values(liveCalls).find((c) => c.agent_id === me.id) ?? null;
@@ -217,6 +239,15 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     onLogout();
   };
 
+  // Une seule pastille d'état, la cause la plus probable d'abord ; pas de rouge pendant la connexion (état normal au démarrage)
+  const lineStatus = !online
+    ? { cls: 'ko', text: 'Serveur hors ligne' }
+    : phone.error
+      ? { cls: 'ko', text: phone.error }
+      : phone.registered
+        ? { cls: 'ok', text: 'Ligne connectée' }
+        : { cls: '', text: 'Connexion à la ligne…' };
+
   const nav: { id: View; label: string; icon: typeof History; badge?: number }[] = [
     { id: 'history', label: 'Appels', icon: History, badge: stats?.to_callback },
     { id: 'contacts', label: 'Contacts', icon: BookUser },
@@ -226,7 +257,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   ];
 
   return (
-    <div className={`app ${view === 'phone' || phone.call ? 'show-phone' : ''}`}>
+    <div className={`app ${view === 'phone' || incoming ? 'show-phone' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
           <img src="/icon.svg" alt="" width={28} height={28} /> OpenHotline
@@ -271,13 +302,9 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             </button>
           </div>
           <div className="status-chips">
-            {/* Pas de rouge pendant la connexion : c'est l'état normal au démarrage */}
-            <span className={`chip ${phone.registered ? 'ok' : ''}`}>
-              <span className="dot" /> {phone.registered ? 'Ligne connectée' : 'Connexion à la ligne…'}
+            <span className={`chip ${lineStatus.cls}`} role={lineStatus.cls === 'ko' ? 'alert' : undefined}>
+              <span className="dot" /> {lineStatus.text}
             </span>
-            {phone.error && <span className="chip ko" role="alert">{phone.error}</span>}
-            {!online && <span className="chip ko"><span className="dot" /> Serveur hors ligne</span>}
-            {notice && <span className="chip ko" role="status">{notice}</span>}
             <button className="icon-btn kbd-only" title="Raccourcis clavier (?)" onClick={openShortcuts}><Keyboard size={18} /></button>
             {/* Sur mobile, la barre latérale (et son bouton de déconnexion) est masquée */}
             <span className="only-mobile mobile-me">
@@ -288,6 +315,14 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             </span>
           </div>
         </header>
+
+        {phone.call && view !== 'phone' && (
+          <button className="call-bar" onClick={() => go('phone')}>
+            <Phone size={16} />
+            {phone.call.state === 'active' ? 'En communication' : 'Appel en cours'} · {phone.call.displayName || formatNumber(phone.call.number)}
+            <span className="call-bar-back">Revenir à l'appel</span>
+          </button>
+        )}
 
         <div className="view">
           {view === 'history' && (

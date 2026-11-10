@@ -1,7 +1,7 @@
-import { Download, FileUp, Upload, X } from 'lucide-react';
+import { Download, FileUp, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { apiUpload } from '../lib/api';
-import { useEscape } from '../lib/useEscape';
+import { Modal } from './Modal';
 
 type Result = {
   rows: number;
@@ -55,7 +55,6 @@ export function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  useEscape(onClose);
 
   const run = async (f: File, dryRun: boolean) => {
     setBusy(true);
@@ -85,67 +84,60 @@ export function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone:
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label="Importer des sociétés et contacts">
-        <div className="drawer-head">
-          <h2>Importer depuis Excel</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={20} /></button>
-        </div>
+    <Modal title="Importer depuis Excel" onClose={onClose}>
+      {done ? (
+        <>
+          <p className="ok-text"><strong>Import terminé.</strong></p>
+          <Summary r={done} simulated={false} />
+          <div className="row end"><button className="btn primary" onClick={onClose}>Fermer</button></div>
+        </>
+      ) : (
+        <>
+          <ol className="import-steps small">
+            <li>
+              Préparez un tableau Excel avec les colonnes <strong>Société mère ; Société ; Contact ; Téléphones ; E-mail ; Notes</strong>
+              {' '}(seules Société ou Contact sont obligatoires).{' '}
+              <button className="link" onClick={template}><Download size={13} /> Télécharger le modèle</button>
+            </li>
+            <li>Une ligne sans contact mais avec un téléphone = le <strong>standard</strong> de la société. Plusieurs numéros : séparez-les par « / ».</li>
+            <li>Dans Excel : <em>Fichier &gt; Enregistrer sous &gt; CSV (séparateur : point-virgule)</em>.</li>
+            <li>Un contact déjà connu (même numéro) est mis à jour, pas dupliqué.</li>
+          </ol>
 
-        {done ? (
-          <>
-            <p className="ok-text"><strong>Import terminé.</strong></p>
-            <Summary r={done} simulated={false} />
-            <div className="row end"><button className="btn primary" onClick={onClose}>Fermer</button></div>
-          </>
-        ) : (
-          <>
-            <ol className="import-steps small">
-              <li>
-                Préparez un tableau Excel avec les colonnes <strong>Société mère ; Société ; Contact ; Téléphones ; E-mail ; Notes</strong>
-                {' '}(seules Société ou Contact sont obligatoires).{' '}
-                <button className="link" onClick={template}><Download size={13} /> Télécharger le modèle</button>
-              </li>
-              <li>Une ligne sans contact mais avec un téléphone = le <strong>standard</strong> de la société. Plusieurs numéros : séparez-les par « / ».</li>
-              <li>Dans Excel : <em>Fichier &gt; Enregistrer sous &gt; CSV (séparateur : point-virgule)</em>.</li>
-              <li>Un contact déjà connu (même numéro) est mis à jour, pas dupliqué.</li>
-            </ol>
-
-            <div className="row wrap">
-              <button className="btn" onClick={() => input.current?.click()}><Upload size={16} /> Choisir le fichier CSV</button>
-              {file && <span className="small">{file.name}</span>}
-              <input
-                ref={input}
-                type="file"
-                accept=".csv,text/csv"
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!f) return;
-                  setFile(f);
-                  setPreview(null);
-                  void run(f, true);
-                }}
-              />
-            </div>
-            {busy && <p className="muted small">Analyse…</p>}
-            {error && <p className="error">{error}</p>}
-            {preview && (
-              <>
-                <p className="small muted">Aperçu (rien n'est encore enregistré) :</p>
-                <Summary r={preview} simulated />
-                <div className="row end">
-                  <button className="btn ghost" onClick={onClose}>Annuler</button>
-                  <button className="btn primary" disabled={busy || preview.rows === preview.errors.length} onClick={() => file && run(file, false)}>
-                    Importer
-                  </button>
-                </div>
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </div>
+          <div className="row wrap">
+            <button className="btn" onClick={() => input.current?.click()}><Upload size={16} /> Choisir le fichier CSV</button>
+            {file && <span className="small">{file.name}</span>}
+            <input
+              ref={input}
+              type="file"
+              accept=".csv,text/csv"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                setFile(f);
+                setPreview(null);
+                void run(f, true);
+              }}
+            />
+          </div>
+          {busy && <p className="muted small">Analyse…</p>}
+          {error && <p className="error">{error}</p>}
+          {preview && (
+            <>
+              <p className="small muted">Aperçu (rien n'est encore enregistré) :</p>
+              <Summary r={preview} simulated />
+              <div className="row end">
+                <button className="btn ghost" onClick={onClose}>Annuler</button>
+                <button className="btn primary" disabled={busy || preview.rows === preview.errors.length} onClick={() => file && run(file, false)}>
+                  Importer
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </Modal>
   );
 }

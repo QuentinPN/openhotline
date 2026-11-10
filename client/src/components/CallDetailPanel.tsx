@@ -1,12 +1,14 @@
 import { Check, Hand, Phone, Undo2, UserPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, apiObjectUrl, type Call, type CallDetail, type Me } from '../lib/api';
+import { api, apiObjectUrl, claimCallback, type Call, type CallDetail, type Me } from '../lib/api';
 import { callContactLabel } from '../lib/callerLabel';
+import { notifyError } from '../lib/dialogs';
 import { canFollowUp } from '../lib/followUp';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
 import { useEscape } from '../lib/useEscape';
 import { CallIcon, callSummary, transferNote } from './CallHistory';
 import { CategoryPicker } from './CategoryPicker';
+import { LoadError } from './LoadError';
 
 type Props = {
   id: number;
@@ -23,6 +25,9 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
   const [note, setNote] = useState('');
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioError, setAudioError] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [noteError, setNoteError] = useState('');
+  const [sending, setSending] = useState(false);
   useEscape(onClose);
 
   // Message vocal : chargé avec le jeton (une balise <audio> ne peut pas l'envoyer)
@@ -37,7 +42,13 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
     };
   }, [call?.id, call?.voicemail_sec]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const load = () => api<CallDetail>(`/calls/${id}`).then(setCall).catch(() => {});
+  const load = () =>
+    api<CallDetail>(`/calls/${id}`)
+      .then((c) => {
+        setCall(c);
+        setLoadError('');
+      })
+      .catch((e) => setLoadError(`Impossible de charger l'appel : ${(e as Error).message}`));
   useEffect(() => void load(), [id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (lastCallEvent?.id === id) void load();
@@ -45,9 +56,17 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
 
   const addNote = async () => {
     if (!note.trim()) return;
-    await api(`/calls/${id}/notes`, { body: { body: note } });
-    setNote('');
-    void load();
+    setSending(true);
+    try {
+      await api(`/calls/${id}/notes`, { body: { body: note } });
+      setNote('');
+      setNoteError('');
+      void load();
+    } catch (e) {
+      setNoteError(`Note non enregistrée : ${(e as Error).message}`); // texte conservé pour un nouvel essai
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -57,7 +76,7 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
         <button className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={20} /></button>
       </div>
       {!call ? (
-        <p className="muted">Chargement…</p>
+        loadError ? <LoadError error={loadError} onRetry={() => void load()} /> : <p className="muted">Chargement…</p>
       ) : (
         <div className="stack">
           <div className="detail-caller">
@@ -84,7 +103,7 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
           </dl>
 
           {categories.length > 0 && call.status === 'answered' && (
-            <CategoryPicker categories={categories} value={call.category} onChange={(c) => api(`/calls/${id}/category`, { method: 'PUT', body: { category: c } }).then(load)} />
+            <CategoryPicker categories={categories} value={call.category} onChange={(c) => api(`/calls/${id}/category`, { method: 'PUT', body: { category: c } }).then(load).catch(notifyError)} />
           )}
 
           {call.voicemail_sec && (
@@ -107,22 +126,18 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
             {canFollowUp(call) && call.number && !call.callback_at && call.assigned_to !== me.id && (
               <button
                 className="btn"
-                onClick={() =>
-                  api(`/calls/${id}/assign`, { body: { assign: true } })
-                    .catch((e) => confirm(`${(e as Error).message}. Reprendre ce rappel ?`) && api(`/calls/${id}/assign`, { body: { assign: true, force: true } }))
-                    .then(load)
-                }
+                onClick={() => claimCallback(id, 'Reprendre ce rappel ?', 'Reprendre').then(load).catch(notifyError)}
               >
                 <Hand size={16} /> Je m'en occupe
               </button>
             )}
             {canFollowUp(call) && !call.callback_at && call.assigned_to === me.id && (
-              <button className="btn ghost" onClick={() => api(`/calls/${id}/assign`, { body: { assign: false } }).then(load)}>
+              <button className="btn ghost" onClick={() => api(`/calls/${id}/assign`, { body: { assign: false } }).then(load).catch(notifyError)}>
                 Je ne m'en occupe plus
               </button>
             )}
             {canFollowUp(call) && (
-              <button className="btn" onClick={() => api<CallDetail>(`/calls/${id}/callback`, { body: { done: !call.callback_at } }).then(load)}>
+              <button className="btn" onClick={() => api<CallDetail>(`/calls/${id}/callback`, { body: { done: !call.callback_at } }).then(load).catch(notifyError)}>
                 {call.callback_at ? <><Undo2 size={16} /> Remettre à rappeler</> : <><Check size={16} /> Marquer comme rappelé</>}
               </button>
             )}
@@ -141,8 +156,9 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
               </li>
             ))}
           </ul>
-          <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ajouter une note…" />
-          <button className="btn" disabled={!note.trim()} onClick={addNote}>Ajouter la note</button>
+          <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ajouter une note…" aria-label="Nouvelle note" />
+          {noteError && <p className="error small" role="alert">{noteError}</p>}
+          <button className="btn" disabled={!note.trim() || sending} onClick={addNote}>{sending ? 'Enregistrement…' : 'Ajouter la note'}</button>
         </div>
       )}
     </aside>

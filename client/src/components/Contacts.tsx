@@ -1,8 +1,10 @@
 import { Pencil, Phone, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Contact } from '../lib/api';
+import { confirmDialog, notifyError } from '../lib/dialogs';
 import { formatNumber } from '../lib/format';
 import { ImportButton, ImportDialog } from './ImportDialog';
+import { LoadError } from './LoadError';
 
 type Props = {
   version: number;
@@ -19,19 +21,29 @@ export function Contacts({ version, isAdmin, companyFilter, onClearCompany, onDi
   const [q, setQ] = useState('');
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const t = setTimeout(() => {
       api<Contact[]>(`/contacts?q=${encodeURIComponent(q)}${companyFilter ? `&company=${companyFilter}` : ''}`)
-        .then(setContacts)
+        .then((c) => {
+          setContacts(c);
+          setError('');
+        })
+        .catch((e) => setError(`Impossible de charger les contacts : ${(e as Error).message}`))
         .finally(() => setLoaded(true));
     }, q ? 250 : 0);
     return () => clearTimeout(t);
-  }, [q, version, companyFilter]);
+  }, [q, version, companyFilter, retry]);
 
   const remove = async (c: Contact) => {
-    if (!confirm(`Supprimer le contact « ${c.name} » ? Cette action est définitive.`)) return;
-    await api(`/contacts/${c.id}`, { method: 'DELETE' });
+    const ok = await confirmDialog({ title: `Supprimer le contact « ${c.name} » ?`, message: 'Cette action est définitive.', confirmLabel: 'Supprimer', danger: true });
+    if (!ok) return;
+    // Retiré tout de suite, sans attendre l'événement temps réel (qui peut être coupé)
+    api(`/contacts/${c.id}`, { method: 'DELETE' })
+      .then(() => setContacts((list) => list.filter((x) => x.id !== c.id)))
+      .catch(notifyError);
   };
 
   return (
@@ -52,6 +64,8 @@ export function Contacts({ version, isAdmin, companyFilter, onClearCompany, onDi
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher un nom, une société, un numéro" />
         </label>
       </div>
+      {error && <LoadError error={error} onRetry={() => setRetry((n) => n + 1)} />}
+      {!loaded && <p className="muted">Chargement…</p>}
       <ul className="list">
         {contacts.map((c) => (
           <li key={c.id} className="list-row">
@@ -78,7 +92,7 @@ export function Contacts({ version, isAdmin, companyFilter, onClearCompany, onDi
           </li>
         ))}
       </ul>
-      {loaded && contacts.length === 0 && (
+      {loaded && !error && contacts.length === 0 && (
         <p className="empty">{q ? 'Aucun contact trouvé.' : 'Le carnet est vide. Ajoutez vos premiers contacts, ou depuis l\'historique des appels.'}</p>
       )}
     </div>

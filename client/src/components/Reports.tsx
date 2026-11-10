@@ -1,6 +1,8 @@
 import { ArrowLeft, Download, Mail, Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, apiObjectUrl, type Me, type Report, type ReportsOverview } from '../lib/api';
+import { activable } from '../lib/a11y';
+import { confirmDialog } from '../lib/dialogs';
 import { formatDate, formatDuration, formatNumber, plural, pluralize } from '../lib/format';
 
 /** Rapports mensuels par société mère : vue d'ensemble du mois, puis rapport détaillé imprimable. */
@@ -42,7 +44,13 @@ export function Reports({ me }: { me: Me }) {
   };
 
   const send = async () => {
-    if (!report || !confirm(`Envoyer le rapport de ${report.label} à ${report.group.report_emails.join(', ')} ?`)) return;
+    if (!report) return;
+    const ok = await confirmDialog({
+      title: `Envoyer le rapport de ${report.label} ?`,
+      message: `Destinataires : ${report.group.report_emails.join(', ')}`,
+      confirmLabel: 'Envoyer',
+    });
+    if (!ok) return;
     setStatus('Envoi…');
     try {
       await api(`/reports/${report.group.id}/send?month=${report.month}`, { method: 'POST', body: {} });
@@ -186,7 +194,7 @@ export function Reports({ me }: { me: Me }) {
       ) : (
         <ul className="list">
           {overview.groups.map((g) => (
-            <li key={g.id} className="list-row clickable" onClick={() => setGroupId(g.id)}>
+            <li key={g.id} className="list-row clickable" {...activable(() => setGroupId(g.id))}>
               <div className="grow">
                 <div className="title">{g.name}</div>
                 <div className="sub">

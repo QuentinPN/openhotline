@@ -1,9 +1,11 @@
-import { Building2, CornerDownRight, Mail, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
+import { Building2, CornerDownRight, Mail, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Company } from '../lib/api';
 import { formatNumber, plural, splitList } from '../lib/format';
-import { useEscape } from '../lib/useEscape';
+import { confirmDialog, notifyError } from '../lib/dialogs';
 import { ImportButton, ImportDialog } from './ImportDialog';
+import { LoadError } from './LoadError';
+import { Modal } from './Modal';
 
 /** Liste déroulante des sociétés, filiales rangées sous leur société mère. */
 export function CompanySelect({
@@ -50,7 +52,6 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
     priority: initial.priority ?? false,
   });
   const [error, setError] = useState('');
-  useEscape(onClose);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,49 +66,43 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="modal" onSubmit={submit}>
-        <div className="drawer-head">
-          <h2>{initial.id ? 'Modifier la société' : 'Nouvelle société'}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={20} /></button>
-        </div>
-        <label>Nom *<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus /></label>
+    <Modal title={initial.id ? 'Modifier la société' : 'Nouvelle société'} onClose={onClose} onSubmit={submit}>
+      <label>Nom *<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus /></label>
+      <label>
+        Société mère
+        <CompanySelect
+          companies={companies}
+          value={form.parent_id}
+          onChange={(id) => setForm({ ...form, parent_id: id })}
+          onlyParents
+          exclude={initial.id}
+          emptyLabel="Aucune (c'est une société mère ou indépendante)"
+        />
+      </label>
+      <label>
+        Standard / numéros de la société <span className="muted small">(un par ligne, facultatif)</span>
+        <textarea rows={2} value={form.phones} onChange={(e) => setForm({ ...form, phones: e.target.value })} />
+      </label>
+      {!form.parent_id && (
         <label>
-          Société mère
-          <CompanySelect
-            companies={companies}
-            value={form.parent_id}
-            onChange={(id) => setForm({ ...form, parent_id: id })}
-            onlyParents
-            exclude={initial.id}
-            emptyLabel="Aucune (c'est une société mère ou indépendante)"
-          />
+          Destinataires du rapport mensuel <span className="muted small">(e-mails, un par ligne)</span>
+          <textarea rows={2} value={form.report_emails} onChange={(e) => setForm({ ...form, report_emails: e.target.value })} placeholder="direction@societe-mere.fr" />
         </label>
-        <label>
-          Standard / numéros de la société <span className="muted small">(un par ligne, facultatif)</span>
-          <textarea rows={2} value={form.phones} onChange={(e) => setForm({ ...form, phones: e.target.value })} />
-        </label>
-        {!form.parent_id && (
-          <label>
-            Destinataires du rapport mensuel <span className="muted small">(e-mails, un par ligne)</span>
-            <textarea rows={2} value={form.report_emails} onChange={(e) => setForm({ ...form, report_emails: e.target.value })} placeholder="direction@societe-mere.fr" />
-          </label>
-        )}
-        <label className="check">
-          <input type="checkbox" checked={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.checked })} />
-          Client prioritaire {!form.parent_id && <span className="muted small">(s'applique aussi à ses filiales)</span>}
-        </label>
-        <p className="muted small" style={{ margin: 0 }}>
-          Ses appels passent devant les autres dans la file d'attente, avec une sonnerie et une mention « Client prioritaire ».
-        </p>
-        <label>Notes<textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
-        {error && <p className="error">{error}</p>}
-        <div className="row end">
-          <button type="button" className="btn ghost" onClick={onClose}>Annuler</button>
-          <button className="btn primary">Enregistrer</button>
-        </div>
-      </form>
-    </div>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.checked })} />
+        Client prioritaire {!form.parent_id && <span className="muted small">(s'applique aussi à ses filiales)</span>}
+      </label>
+      <p className="muted small" style={{ margin: 0 }}>
+        Ses appels passent devant les autres dans la file d'attente, avec une sonnerie et une mention « Client prioritaire ».
+      </p>
+      <label>Notes<textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+      {error && <p className="error">{error}</p>}
+      <div className="row end">
+        <button type="button" className="btn ghost" onClick={onClose}>Annuler</button>
+        <button className="btn primary">Enregistrer</button>
+      </div>
+    </Modal>
   );
 }
 
@@ -117,18 +112,27 @@ export function Companies({ version, isAdmin, onShowContacts }: { version: numbe
   const [importing, setImporting] = useState(false);
   const [draft, setDraft] = useState<Partial<Company> | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState('');
 
-  const load = () => api<Company[]>('/companies').then(setCompanies).finally(() => setLoaded(true));
+  const load = () =>
+    api<Company[]>('/companies')
+      .then((c) => {
+        setCompanies(c);
+        setError('');
+      })
+      .catch((e) => setError(`Impossible de charger les sociétés : ${(e as Error).message}`))
+      .finally(() => setLoaded(true));
   useEffect(() => void load(), [version]);
 
   const remove = async (c: Company) => {
-    if (!confirm(`Supprimer la société « ${c.name} » ? Ses contacts sont conservés, sans société.`)) return;
-    try {
-      await api(`/companies/${c.id}`, { method: 'DELETE' });
-      void load();
-    } catch (e) {
-      alert((e as Error).message);
-    }
+    const ok = await confirmDialog({
+      title: `Supprimer la société « ${c.name} » ?`,
+      message: 'Ses contacts sont conservés, sans société.',
+      confirmLabel: 'Supprimer',
+      danger: true,
+    });
+    if (!ok) return;
+    api(`/companies/${c.id}`, { method: 'DELETE' }).then(load).catch(notifyError);
   };
 
   const row = (c: Company, child: boolean) => (
@@ -166,12 +170,14 @@ export function Companies({ version, isAdmin, onShowContacts }: { version: numbe
         {isAdmin && <ImportButton onClick={() => setImporting(true)} />}
         <button className="btn primary" onClick={() => setDraft({})}><Plus size={16} /> Nouvelle société</button>
       </div>
+      {error && <LoadError error={error} onRetry={() => void load()} />}
+      {!loaded && <p className="muted">Chargement…</p>}
       {parents.length > 0 && (
         <ul className="list">
           {parents.flatMap((p) => [row(p, false), ...companies.filter((c) => c.parent_id === p.id).map((c) => row(c, true))])}
         </ul>
       )}
-      {loaded && companies.length === 0 && (
+      {loaded && !error && companies.length === 0 && (
         <p className="empty">Aucune société. Créez d'abord les sociétés mères, puis leurs filiales (bouton + sur la ligne).</p>
       )}
       {importing && <ImportDialog onClose={() => setImporting(false)} onDone={() => void load()} />}
