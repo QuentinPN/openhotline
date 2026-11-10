@@ -21,6 +21,7 @@ import { LogsViewer } from './LogsViewer';
 import { Settings } from './Settings';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { Team } from './Team';
+import { TeamStrip } from './TeamStrip';
 
 type View = 'history' | 'contacts' | 'stats' | 'team' | 'settings' | 'phone';
 
@@ -339,6 +340,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           categories={categories}
           wrapUntil={myWrapUntil}
         />
+        <TeamStrip meId={me.id} agents={agents} liveCalls={Object.values(liveCalls)} />
       </section>
 
       <nav className="tabbar">

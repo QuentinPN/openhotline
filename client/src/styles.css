@@ -453,3 +453,14 @@ table.data td.notes-cell { white-space: pre-wrap; }
 .log-level.lv-debug, .log-level.lv-trace { color: var(--muted); }
 .log-line.lv-error { background: color-mix(in srgb, var(--danger) 7%, transparent); }
 @media (max-width: 900px) { .log-line { grid-template-columns: 1fr; gap: 0; } }
+
+/* ------------------------------------------------------------ Collègues (colonne téléphone) */
+.team-strip { border-top: 1px solid var(--border); padding: 14px 16px 20px; }
+.team-strip h3 { margin: 0 0 8px; font-size: 0.95rem; }
+.team-strip ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.team-strip li { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 8px; min-width: 0; }
+.team-strip li .grow { display: grid; min-width: 0; }
+.team-strip li .title { font-size: 0.9rem; }
+.team-strip li .sub { margin: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.team-strip li.busy .sub { color: var(--danger); }
+.team-strip li.off { opacity: 0.6; }
