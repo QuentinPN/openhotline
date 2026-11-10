@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
 import type { CallTracker } from '../callTracker.js';
 import { CALL_SELECT, getCall, pool } from '../db.js';
+import { parseId } from '../ids.js';
 import { realtime } from '../realtime.js';
 import { getSettings } from '../settings.js';
 
@@ -18,6 +19,11 @@ type ListQuery = {
 
 export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: CallTracker }) {
   app.addHook('preHandler', app.auth);
+  // Identifiant d'appel non numérique : 404 plutôt qu'une erreur SQL (500)
+  app.addHook('preHandler', async (req, reply) => {
+    const id = (req.params as { id?: string } | undefined)?.id;
+    if (id !== undefined && parseId(id) === null) return reply.code(404).send({ error: 'Appel introuvable' });
+  });
 
   app.get<{ Querystring: ListQuery }>('/calls', async (req) => {
     const { filter = 'all', q = '', before } = req.query;
@@ -171,6 +177,7 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
   app.post<{ Params: { id: string }; Body: { body: string } }>('/calls/:id/notes', async (req, reply) => {
     const body = String(req.body?.body ?? '').trim();
     if (!body) return reply.code(400).send({ error: 'Note vide' });
+    if (!(await getCall(Number(req.params.id)))) return reply.code(404).send({ error: 'Appel introuvable' });
     await pool.query('INSERT INTO call_notes (call_id, agent_id, body) VALUES ($1, $2, $3)', [
       req.params.id,
       req.user.id,
@@ -206,18 +213,16 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
    */
   app.post<{ Params: { id: string }; Body: { assign?: boolean; force?: boolean } }>('/calls/:id/assign', async (req, reply) => {
     const id = Number(req.params.id);
-    if (req.body?.assign === false) {
-      await pool.query('UPDATE calls SET assigned_to = NULL, assigned_at = NULL WHERE id = $1', [id]);
-    } else {
-      const { rows } = await pool.query(
-        `UPDATE calls SET assigned_to = $2, assigned_at = now()
-         WHERE id = $1 AND (assigned_to IS NULL OR assigned_to = $2 OR $3) RETURNING id`,
-        [id, req.user.id, !!req.body?.force],
-      );
-      if (!rows[0]) {
-        const call = await getCall(id);
-        return reply.code(409).send({ error: `${call?.assigned_name ?? 'Un collègue'} s'en occupe déjà`, assigned_name: call?.assigned_name });
-      }
+    if (!(await getCall(id))) return reply.code(404).send({ error: 'Appel introuvable' });
+    const unassign = req.body?.assign === false;
+    const { rows } = await pool.query(
+      `UPDATE calls SET assigned_to = CASE WHEN $4 THEN NULL ELSE $2::int END, assigned_at = CASE WHEN $4 THEN NULL ELSE now() END
+       WHERE id = $1 AND (assigned_to IS NULL OR assigned_to = $2 OR $3) RETURNING id`,
+      [id, req.user.id, !!req.body?.force, unassign],
+    );
+    if (!rows[0]) {
+      const call = await getCall(id);
+      return reply.code(409).send({ error: `${call?.assigned_name ?? 'Un collègue'} s'en occupe déjà`, assigned_name: call?.assigned_name });
     }
     const call = await getCall(id);
     realtime.broadcast('call', call);
@@ -232,12 +237,13 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
     }
     await pool.query('UPDATE calls SET category = $2 WHERE id = $1', [req.params.id, category]);
     const call = await getCall(Number(req.params.id));
+    if (!call) return reply.code(404).send({ error: 'Appel introuvable' });
     realtime.broadcast('call', call);
     return call;
   });
 
   /** Appel manqué : « c'est rappelé » (done=true, défaut) ou annulation (done=false) ; idempotent. */
-  app.post<{ Params: { id: string }; Body: { done?: boolean } | undefined }>('/calls/:id/callback', async (req) => {
+  app.post<{ Params: { id: string }; Body: { done?: boolean } | undefined }>('/calls/:id/callback', async (req, reply) => {
     const done = req.body?.done !== false;
     await pool.query(
       `UPDATE calls SET callback_by = CASE WHEN $3::boolean THEN COALESCE(callback_by, $2::int) END,
@@ -246,6 +252,7 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
       [req.params.id, req.user.id, done],
     );
     const call = await getCall(Number(req.params.id));
+    if (!call) return reply.code(404).send({ error: 'Appel introuvable' });
     realtime.broadcast('call', call);
     return call;
   });

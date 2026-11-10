@@ -105,7 +105,11 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   useEffect(() => {
     setLookup(null);
     if (!call?.number) return;
-    api<Lookup>(`/contacts/lookup?number=${encodeURIComponent(call.number)}`).then(setLookup).catch(() => {});
+    let stale = false; // réponse d'un appel précédent ignorée
+    api<Lookup>(`/contacts/lookup?number=${encodeURIComponent(call.number)}`).then((l) => !stale && setLookup(l)).catch(() => {});
+    return () => {
+      stale = true;
+    };
   }, [call?.number, contactsVersion]);
 
   // Fin d'appel : on enregistre automatiquement la note non sauvegardée
@@ -113,10 +117,28 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   const noteRef = useRef('');
   noteRef.current = note;
   if (myCall) callIdRef.current = myCall.id;
+  // Note non enregistrée (échec d'envoi ou appel pas encore identifié) : conservée avec l'erreur, nouvel essai possible
+  const [unsent, setUnsent] = useState<{ id: number | null; text: string } | null>(null);
+  const [noteError, setNoteError] = useState('');
+  const sendNote = async (id: number | null, text: string) => {
+    try {
+      if (!id) throw new Error('Appel pas encore identifié');
+      await api(`/calls/${id}/notes`, { body: { body: text } });
+      setNoteError('');
+      return true;
+    } catch (e) {
+      setNoteError(`Note non enregistrée : ${(e as Error).message}`);
+      return false;
+    }
+  };
   useEffect(() => {
     if (call) return;
     const id = callIdRef.current;
-    if (id && noteRef.current.trim()) void api(`/calls/${id}/notes`, { body: { body: noteRef.current } });
+    const text = noteRef.current;
+    if (text.trim()) {
+      setUnsent({ id, text });
+      void sendNote(id, text).then((ok) => ok && setUnsent(null));
+    }
     callIdRef.current = null;
     setNote('');
     setNoteSaved(false);
@@ -126,9 +148,15 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
 
   const saveNote = async () => {
     if (!myCall || !note.trim()) return;
-    await api(`/calls/${myCall.id}/notes`, { body: { body: note } });
+    if (!(await sendNote(myCall.id, note))) return; // texte conservé en cas d'échec
     setNote('');
     setNoteSaved(true);
+  };
+  const retryUnsent = async () => {
+    if (!unsent) return;
+    const id = unsent.id ?? callIdRef.current;
+    if (await sendNote(id, unsent.text)) setUnsent(null);
+    else setUnsent({ ...unsent, id });
   };
 
   const who = lookup?.contact?.name ?? (call?.displayName && call.displayName !== call.number ? call.displayName : null);
@@ -263,6 +291,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
               <button className="btn" onClick={saveNote} disabled={!myCall || !note.trim()}>Enregistrer la note</button>
               {noteSaved && <span className="small ok-text">Note enregistrée</span>}
             </div>
+            {noteError && <p className="error small">{noteError}</p>}
             {!lookup?.contact && call.number && (
               <button className="btn ghost" onClick={() => onAddContact(lookup?.number ?? call.number)}>
                 <UserPlus size={16} /> Ajouter au carnet
@@ -277,6 +306,13 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   // ------------------------------------------------------------ Repos : clavier
   return (
     <div className="phone-card idle">
+      {unsent && (
+        <div className="call-notes">
+          <p className="error small">{noteError || 'Note non enregistrée'}</p>
+          <p className="small">« {unsent.text} »</p>
+          <button className="btn" onClick={() => void retryUnsent()}>Réessayer d'enregistrer la note</button>
+        </div>
+      )}
       {wrapLeft > 0 && now > 0 && (
         <div className="wrap-up">
           <span>Après-appel : vous ne sonnez pas pendant encore <strong>{wrapLeft} s</strong></span>

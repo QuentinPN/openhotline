@@ -10,7 +10,7 @@ import { config } from '../config.js';
 import { realtime } from '../realtime.js';
 import { setLogLevel } from '../log.js';
 import { smtpConfigured } from '../reports.js';
-import { getSettings, isOpen, saveSettings, validateSettings } from '../settings.js';
+import { getSettings, isOpen, saveSettings } from '../settings.js';
 
 const run = promisify(execFile);
 
@@ -36,18 +36,24 @@ export async function settingsRoutes(app: FastifyInstance) {
     return { ...s, openNow: isOpen(s), greetings, smtp: smtpConfigured() };
   };
 
+  /** Réglages + indicateurs d'annonces, diffusés aux autres clients (sinon indicateur périmé) */
+  const broadcastSnapshot = async () => {
+    const s = await snapshot();
+    realtime.broadcast('settings', s);
+    return s;
+  };
+
   app.get('/settings', snapshot);
 
   app.put('/settings', { preHandler: app.adminOnly }, async (req, reply) => {
     try {
-      await saveSettings(validateSettings(req.body));
+      await saveSettings(req.body);
     } catch (e) {
       return reply.code(400).send({ error: (e as Error).message });
     }
-    const s = await snapshot();
+    const s = await broadcastSnapshot();
     setLogLevel(s.logLevel);
     req.log.info({ mod: 'settings', agent: req.user.username }, 'Réglages modifiés');
-    realtime.broadcast('settings', s);
     return s;
   });
 
@@ -75,7 +81,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       } finally {
         await rm(input, { force: true });
       }
-      return snapshot();
+      return broadcastSnapshot();
     },
   );
 
@@ -91,7 +97,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     async (req, reply) => {
       if (!KINDS.includes(req.params.kind)) return reply.code(404).send({ error: 'Annonce inconnue' });
       await rm(greetingPath(req.params.kind), { force: true });
-      return snapshot();
+      return broadcastSnapshot();
     },
   );
 }

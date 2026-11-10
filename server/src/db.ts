@@ -7,11 +7,7 @@ export const pool = new pg.Pool({ connectionString: config.databaseUrl });
 export async function migrate() {
   const sql = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
   await pool.query(sql);
-  // Appels restés "en cours" si l'API a été coupée pendant un appel
-  await pool.query(`
-    UPDATE calls SET ended_at = now(),
-      status = CASE WHEN status = 'ringing' THEN 'missed' ELSE status END
-    WHERE ended_at IS NULL`);
+  // Appels restés « en cours » si l'API a été coupée : réconciliés avec Asterisk à la connexion AMI (CallTracker.restore)
 }
 
 /**
@@ -31,16 +27,17 @@ export const CALL_SELECT = `
   LEFT JOIN agents cb ON cb.id = c.callback_by
   LEFT JOIN agents asg ON asg.id = c.assigned_to
   LEFT JOIN LATERAL (
-    SELECT id, name, company_id FROM contacts WHERE c.number = ANY(phones) LIMIT 1
+    SELECT id, name, company_id FROM contacts WHERE c.number = ANY(phones) ORDER BY id LIMIT 1
   ) ct ON true
   LEFT JOIN LATERAL (
     SELECT id, name, parent_id, priority FROM companies
     WHERE id = ct.company_id OR (ct.company_id IS NULL AND c.number = ANY(phones))
-    LIMIT 1
+    ORDER BY id LIMIT 1
   ) co ON true
   LEFT JOIN companies par ON par.id = co.parent_id`;
 
 export async function getCall(id: number) {
+  if (!Number.isSafeInteger(id)) return null; // id non numérique : introuvable plutôt qu'une erreur SQL
   const { rows } = await pool.query(`${CALL_SELECT} WHERE c.id = $1`, [id]);
   return rows[0] ?? null;
 }

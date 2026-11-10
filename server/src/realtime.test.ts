@@ -13,6 +13,14 @@ class FakeSocket extends EventEmitter {
   readyState = 1;
   closed?: { code: number; reason: string };
   send() {}
+  pings = 0;
+  ping() {
+    this.pings++;
+  }
+  terminate() {
+    this.readyState = 3;
+    this.emit('close', 1006);
+  }
   close(code: number, reason: string) {
     this.closed = { code, reason };
     this.readyState = 3;
@@ -33,4 +41,31 @@ test('disconnectAgent ferme les sockets de l\'agent (4001) sans toucher aux autr
   assert.equal(realtime.isOnline(10), false);
   assert.equal(b.closed, undefined);
   assert.equal(realtime.isOnline(11), true);
+});
+
+test('B12 : heartbeat : une socket qui ne répond pas au ping est coupée au tour suivant', () => {
+  const dead = new FakeSocket();
+  const live = new FakeSocket();
+  realtime.add(20, dead as any);
+  realtime.add(21, live as any);
+  realtime.heartbeat();
+  assert.equal(dead.pings, 1);
+  live.emit('pong');
+  realtime.heartbeat();
+  assert.equal(realtime.isOnline(20), false);
+  assert.equal(realtime.isOnline(21), true);
+  realtime.disconnectAgent(21);
+});
+
+test('B17 : la pause est persistée et rechargée au démarrage', async () => {
+  const { pool } = await import('./db.js');
+  const writes: unknown[][] = [];
+  (pool as any).query = async (sql: string, p: unknown[]) => {
+    if (sql.startsWith('UPDATE agents SET presence')) writes.push(p);
+    return { rows: sql.includes("presence = 'pause'") ? [{ id: 30 }] : [] };
+  };
+  realtime.setPresence(31, 'pause');
+  assert.deepEqual(writes, [[31, 'pause']]);
+  await realtime.loadPresence();
+  assert.equal(realtime.getPresence(30), 'pause');
 });

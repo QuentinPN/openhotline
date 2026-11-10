@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.Person;
@@ -21,6 +23,10 @@ final class CallNotifications {
 
     /** Appel actuellement présenté (linkedid Asterisk), null sinon. */
     static volatile String ringingLinkedId;
+
+    /** Durée de sonnerie : au-delà, le système retire la notification sans nous prévenir. */
+    private static final long RING_TIMEOUT_MS = 90_000;
+    private static final Handler main = new Handler(Looper.getMainLooper());
 
     private CallNotifications() {}
 
@@ -62,6 +68,10 @@ final class CallNotifications {
 
     static void showIncoming(Context ctx, String linkedId, String caller, String detail) {
         ringingLinkedId = linkedId;
+        // Le système annule seul la notification au timeout : on ferme l'écran et on libère l'appel au même moment
+        Context app = ctx.getApplicationContext();
+        main.removeCallbacksAndMessages(null);
+        main.postDelayed(() -> { if (linkedId.equals(ringingLinkedId)) cancelIncoming(app); }, RING_TIMEOUT_MS);
 
         Intent answer = new Intent(ctx, MainActivity.class)
                 .setAction(MainActivity.ACTION_ANSWER)
@@ -94,7 +104,7 @@ final class CallNotifications {
                 .setAutoCancel(false)
                 .setFullScreenIntent(fullPi, true)
                 .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, declinePi, answerPi))
-                .setTimeoutAfter(90_000)
+                .setTimeoutAfter(RING_TIMEOUT_MS)
                 .build();
         n.flags |= Notification.FLAG_INSISTENT; // la sonnerie boucle jusqu'à réponse ou annulation
         ctx.getSystemService(NotificationManager.class).notify(ID_CALL, n);
@@ -103,6 +113,7 @@ final class CallNotifications {
     /** Arrête la sonnerie (décroché ailleurs, raccroché, refusé...). */
     static void cancelIncoming(Context ctx) {
         ringingLinkedId = null;
+        main.removeCallbacksAndMessages(null);
         ctx.getSystemService(NotificationManager.class).cancel(ID_CALL);
         IncomingCallActivity.closeIfOpen();
     }

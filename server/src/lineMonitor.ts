@@ -12,6 +12,9 @@ const ALERT_AFTER_MS = Number(process.env.LINE_ALERT_DELAY_SEC ?? 180) * 1000;
  * Surveille l'inscription de la ligne OVH (et la connexion à Asterisk).
  * Si la ligne tombe, plus aucun appel n'arrive : bandeau rouge dans l'appli et e-mail aux administrateurs.
  */
+/** Délai après le démarrage avant de déclarer la ligne en panne si rien n'a été reçu (Asterisk injoignable). */
+const INITIAL_CHECK_MS = Number(process.env.LINE_INITIAL_CHECK_SEC ?? 30) * 1000;
+
 export class LineMonitor {
   state: LineState = { ok: null, since: new Date().toISOString(), detail: 'Vérification…' };
   private alerted = false;
@@ -32,7 +35,11 @@ export class LineMonitor {
     });
     this.ami.on('connected', () => this.check());
     this.ami.on('disconnected', () => this.update(false, 'Serveur téléphonique (Asterisk) injoignable'));
-    setInterval(() => this.check(), 60_000);
+    setInterval(() => this.check(), 60_000).unref();
+    // Asterisk jamais joignable depuis le démarrage : « disconnected » ne sera jamais émis, on ne reste pas en « Vérification… »
+    setTimeout(() => {
+      if (this.state.ok === null) this.update(false, 'Serveur téléphonique (Asterisk) injoignable');
+    }, INITIAL_CHECK_MS).unref();
   }
 
   /** Motifs Asterisk traduits pour les agents. */
@@ -48,13 +55,21 @@ export class LineMonitor {
   }
 
   private update(ok: boolean, detail: string) {
-    if (this.state.ok === ok) return;
-    this.state = { ok, since: new Date().toISOString(), detail: ok ? 'Ligne inscrite chez OVH' : LineMonitor.explain(detail) };
+    const explained = ok ? 'Ligne inscrite chez OVH' : LineMonitor.explain(detail);
+    if (this.state.ok === ok) {
+      // Même état mais motif différent : l'affichage suit, sans relancer le délai d'alerte
+      if (this.state.detail !== explained) {
+        this.state = { ...this.state, detail: explained };
+        realtime.broadcast('line', this.state);
+      }
+      return;
+    }
+    this.state = { ok, since: new Date().toISOString(), detail: explained };
     realtime.broadcast('line', this.state);
     this.log[ok ? 'info' : 'error'](`Ligne OVH : ${this.state.detail}`);
     clearTimeout(this.alertTimer);
     if (!ok) {
-      this.alertTimer = setTimeout(() => void this.notify(false), ALERT_AFTER_MS);
+      this.alertTimer = setTimeout(() => void this.notify(false), ALERT_AFTER_MS).unref();
     } else if (this.alerted) {
       void this.notify(true);
     }
@@ -62,7 +77,9 @@ export class LineMonitor {
 
   private async notify(ok: boolean) {
     const { alertEmails, timezone } = await getSettings();
+    if (this.state.ok !== ok) return; // l'état a changé pendant l'attente : e-mail périmé
     if (!alertEmails.length || !smtpConfigured()) {
+      if (ok) this.alerted = false;
       this.log.info('Alerte ligne non envoyée : aucun destinataire dans Réglages ou SMTP non configuré');
       return;
     }

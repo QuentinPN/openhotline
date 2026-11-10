@@ -9,7 +9,9 @@ public class DeclineReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         AppLog.init(context);
-        AppLog.i("Appel refusé depuis la notification");
-        CallNotifications.cancelIncoming(context);
+        String linkedId = intent.getStringExtra(MainActivity.EXTRA_CLAIM);
+        AppLog.i("Appel " + linkedId + " refusé depuis la notification");
+        // Notification déjà remplacée par un autre appel : on ne coupe pas celui-là
+        if (linkedId == null || linkedId.equals(CallNotifications.ringingLinkedId)) CallNotifications.cancelIncoming(context);
     }
 }

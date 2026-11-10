@@ -209,6 +209,7 @@ public class CallService extends Service {
             String caller = name != null ? name : number;
             String base = name != null ? number + (company != null ? " · " + company : "") : "Appel hotline";
             String detail = call.optBoolean("priority") ? "★ Client prioritaire · " + base : base;
+            if (linkedId.equals(pendingLinkedId)) return; // déjà programmé, affiché ou refusé : pas de nouvelle sonnerie
             // Petit délai : un appel hors horaires est signalé juste après sa création, il ne doit pas sonner
             pendingLinkedId = linkedId;
             handler.postDelayed(() -> {

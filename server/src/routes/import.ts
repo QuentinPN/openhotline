@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { assertValidParent } from '../companyTree.js';
 import { pool } from '../db.js';
 import { normalizeNumber } from '../phone.js';
 import { realtime } from '../realtime.js';
@@ -116,14 +117,14 @@ export async function importRoutes(app: FastifyInstance) {
         const { rows: found } = await db.query('SELECT id, parent_id FROM companies WHERE lower(name) = lower($1)', [name]);
         const c = found[0];
         if (!c) {
+          if (parentId) await assertValidParent(db, null, parentId);
           const { rows: created } = await db.query('INSERT INTO companies (name, parent_id) VALUES ($1, $2) RETURNING id', [name, parentId]);
           res.companiesCreated++;
           return created[0].id;
         }
         if (parentId && c.parent_id !== parentId) {
           if (c.parent_id) throw new Error(`« ${name} » est déjà la filiale d'une autre société mère`);
-          const { rows: ch } = await db.query('SELECT 1 FROM companies WHERE parent_id = $1 LIMIT 1', [c.id]);
-          if (ch[0]) throw new Error(`« ${name} » a déjà des filiales : elle ne peut pas devenir une filiale`);
+          await assertValidParent(db, c.id, parentId); // auto-parent, cycle, 3 niveaux
           await db.query('UPDATE companies SET parent_id = $2, updated_at = now() WHERE id = $1', [c.id, parentId]);
           res.companiesUpdated++;
         }
@@ -157,7 +158,7 @@ export async function importRoutes(app: FastifyInstance) {
             }
           } else {
             if (!phones.length) throw new Error(`aucun numéro pour « ${r.contact} »`);
-            const { rows: existing } = await db.query('SELECT id FROM contacts WHERE phones && $1::text[] LIMIT 1', [phones]);
+            const { rows: existing } = await db.query('SELECT id FROM contacts WHERE phones && $1::text[] ORDER BY id LIMIT 1', [phones]);
             if (existing[0]) {
               await db.query(
                 `UPDATE contacts SET name = $2, company_id = COALESCE($3, company_id),

@@ -103,3 +103,13 @@ CREATE TABLE IF NOT EXISTS report_sends (
 
 -- v0.5 : clients prioritaires
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS priority BOOLEAN NOT NULL DEFAULT FALSE; -- s'applique aussi aux filiales
+
+-- v0.6 : révocation des jetons au changement de mot de passe (incrémenté par PUT /agents/:id/password)
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0;
+
+-- v0.6 : présence persistée (la pause survit à un redémarrage de l'API)
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS presence TEXT NOT NULL DEFAULT 'available';
+
+-- B39 : la reprise des sociétés en texte libre ci-dessus ne doit s'appliquer qu'une fois.
+-- Une fois les contacts rattachés, on vide l'ancien texte : une société supprimée n'est plus recréée au démarrage.
+UPDATE contacts SET company = NULL WHERE company_id IS NOT NULL AND company IS NOT NULL;

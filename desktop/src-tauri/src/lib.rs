@@ -31,20 +31,33 @@ fn config_path(app: &AppHandle) -> PathBuf {
     app.path().app_config_dir().expect("dossier de configuration").join("config.json")
 }
 
+/// Fichier absent : réglages par défaut (premier lancement). Fichier illisible : on le traite comme
+/// « déjà configuré » pour ne pas ré-activer de force le démarrage avec Windows.
+fn parse_config(raw: Option<&str>) -> Config {
+    match raw {
+        None => Config::default(),
+        Some(s) => serde_json::from_str(s).unwrap_or_else(|e| {
+            log::warn!("Configuration illisible, réglages par défaut : {e}");
+            Config { global_shortcuts: Some(true), ..Config::default() }
+        }),
+    }
+}
+
 fn load_config(app: &AppHandle) -> Config {
-    fs::read_to_string(config_path(app))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    parse_config(fs::read_to_string(config_path(app)).ok().as_deref())
 }
 
 fn save_config(app: &AppHandle, cfg: &Config) -> Result<(), String> {
     let path = config_path(app);
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(path, serde_json::to_string_pretty(cfg).unwrap()).map_err(|e| e.to_string())
+    // Écriture atomique : un arrêt en cours d'écriture ne laisse pas un fichier tronqué
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(cfg).unwrap()).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
 /// "hotline.exemple.fr" -> https://hotline.exemple.fr/ ; http n'est accepté qu'en local (tests).
+/// Même règle que l'Android (mobile/android/.../WebBridge.java, setServer) : à garder identiques.
 fn normalize_server(input: &str) -> Result<Url, String> {
     let raw = input.trim();
     let with_scheme = if raw.contains("://") { raw.to_string() } else { format!("https://{raw}") };
@@ -255,4 +268,25 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("erreur au lancement de OpenHotline");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_corrompue_ne_reactive_pas_l_autostart() {
+        assert!(parse_config(None).global_shortcuts.is_none()); // premier lancement
+        let c = parse_config(Some("{ pas du json"));
+        assert_eq!(c.global_shortcuts, Some(true));
+        assert!(c.server.is_none());
+    }
+
+    #[test]
+    fn normalisation_adresse() {
+        assert_eq!(normalize_server("hotline.exemple.fr").unwrap().as_str(), "https://hotline.exemple.fr/");
+        assert!(normalize_server("HTTPS://a.fr").is_ok());
+        assert!(normalize_server("http://a.fr").is_err());
+        assert!(normalize_server("http://localhost:3000").is_ok());
+    }
 }

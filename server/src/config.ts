@@ -1,19 +1,36 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 const env = (name: string, fallback?: string): string => {
   const v = process.env[name] ?? fallback;
   if (v === undefined) throw new Error(`Variable d'environnement manquante : ${name}`);
   return v;
 };
 
+/** Secret obligatoire en production : la valeur de développement par défaut est refusée. */
+const secret = (name: string, devDefault: string): string => {
+  const v = env(name, devDefault);
+  if (process.env.NODE_ENV === 'production' && v === devDefault) {
+    throw new Error(`${name} doit être défini (valeur par défaut interdite en production)`);
+  }
+  return v;
+};
+
+/** Comparaison en temps constant du jeton interne (empreintes de même longueur). */
+export const isInternalToken = (v: unknown): boolean => {
+  const h = (x: string) => createHash('sha256').update(x).digest();
+  return typeof v === 'string' && timingSafeEqual(h(v), h(config.internalToken));
+};
+
 export const config = {
   port: Number(env('PORT', '3000')),
   host: env('HOST', '0.0.0.0'),
   databaseUrl: env('DATABASE_URL', 'postgres://openhotline:openhotline@localhost:5432/openhotline'),
-  jwtSecret: env('JWT_SECRET', 'dev-secret-a-changer'),
+  jwtSecret: secret('JWT_SECRET', 'dev-secret-a-changer'),
   corsOrigin: env('CORS_ORIGIN', 'http://localhost:5173'),
-  internalToken: env('INTERNAL_TOKEN', 'dev-internal-token'),
+  internalToken: secret('INTERNAL_TOKEN', 'dev-internal-token'),
   admin: {
     username: env('ADMIN_USERNAME', 'admin'),
-    password: env('ADMIN_PASSWORD', 'admin'),
+    password: secret('ADMIN_PASSWORD', 'admin'),
   },
   ami: {
     host: env('AMI_HOST', 'localhost'),

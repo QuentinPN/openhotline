@@ -7,10 +7,15 @@ import { realtime, type Presence } from '../realtime.js';
 
 export const randomSecret = () => randomBytes(18).toString('base64url');
 
-/** Agent actif tel qu'en base (droits à jour), ou null s'il est désactivé / inconnu. */
-export async function activeAgent(id: number): Promise<{ id: number; username: string; isAdmin: boolean } | null> {
-  const { rows } = await pool.query('SELECT id, username, is_admin FROM agents WHERE id = $1 AND active', [id]);
-  return rows[0] ? { id: rows[0].id, username: rows[0].username, isAdmin: rows[0].is_admin } : null;
+/**
+ * Agent actif tel qu'en base (droits à jour), ou null s'il est désactivé / inconnu
+ * ou si la version du jeton (`tv`, 0 pour un ancien jeton) n'est plus celle de la base (mot de passe changé).
+ */
+export async function activeAgent(id: number, tv = 0): Promise<{ id: number; username: string; isAdmin: boolean } | null> {
+  const { rows } = await pool.query('SELECT id, username, is_admin, token_version FROM agents WHERE id = $1 AND active', [id]);
+  return rows[0] && rows[0].token_version === tv
+    ? { id: rows[0].id, username: rows[0].username, isAdmin: rows[0].is_admin }
+    : null;
 }
 
 /**
@@ -20,6 +25,7 @@ export async function activeAgent(id: number): Promise<{ id: number; username: s
 const WINDOW_MS = 15 * 60_000;
 const failures = new Map<string, { count: number; first: number; lockedUntil: number }>();
 const isLocked = (key: string) => (failures.get(key)?.lockedUntil ?? 0) > Date.now();
+/** Compte une tentative AVANT le bcrypt asynchrone : des requêtes parallèles ne passent pas toutes le contrôle. */
 function recordFailure(key: string, max: number) {
   const now = Date.now();
   const f = failures.get(key);
@@ -29,6 +35,11 @@ function recordFailure(key: string, max: number) {
   }
   f.count++;
   if (f.count >= max) f.lockedUntil = now + WINDOW_MS;
+}
+/** Tentative réussie : elle n'est plus un échec pour l'adresse (le verrou éventuel reste). */
+function releaseAttempt(key: string) {
+  const f = failures.get(key);
+  if (f && f.count > 0) f.count--;
 }
 setInterval(() => {
   const now = Date.now();
@@ -44,17 +55,18 @@ export async function authRoutes(app: FastifyInstance) {
     if (isLocked(userKey) || isLocked(ipKey)) {
       return reply.code(429).send({ error: 'Trop d’essais incorrects. Réessayez dans 15 minutes.' });
     }
+    recordFailure(userKey, 5);
+    recordFailure(ipKey, 30);
     const { rows } = await pool.query('SELECT * FROM agents WHERE username = $1 AND active', [login]);
     const agent = rows[0];
     if (!agent || !(await bcrypt.compare(String(password ?? ''), agent.password_hash))) {
-      recordFailure(userKey, 5);
-      recordFailure(ipKey, 30);
       req.log.warn(`Connexion refusée pour "${login}" depuis ${req.ip}`);
       return reply.code(401).send({ error: 'Identifiant ou mot de passe incorrect' });
     }
     failures.delete(userKey);
+    releaseAttempt(ipKey);
     req.log.info({ mod: 'auth', agent: agent.username, ip: req.ip, ua: req.headers['user-agent'] }, 'Connexion à l’appli');
-    const token = app.jwt.sign({ id: agent.id, username: agent.username, isAdmin: agent.is_admin });
+    const token = app.jwt.sign({ id: agent.id, username: agent.username, isAdmin: agent.is_admin, tv: agent.token_version });
     return {
       token,
       agent: { id: agent.id, username: agent.username, display_name: agent.display_name, is_admin: agent.is_admin },
@@ -73,8 +85,8 @@ export async function authRoutes(app: FastifyInstance) {
    * (le jeton de session expire au bout de 12 h). Renouvelé à chaque ouverture de l'appli.
    */
   app.post('/auth/device-token', { preHandler: app.auth }, async (req) => {
-    const { id, username, isAdmin } = req.user;
-    return { token: app.jwt.sign({ id, username, isAdmin }, { expiresIn: '30d' }) };
+    const { id, username, isAdmin, tv } = req.user;
+    return { token: app.jwt.sign({ id, username, isAdmin, tv }, { expiresIn: '30d' }) };
   });
 
   app.put<{ Body: { status: Presence } }>('/presence', { preHandler: app.auth }, async (req, reply) => {

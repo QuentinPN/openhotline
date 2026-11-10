@@ -17,12 +17,17 @@ type LiveCall = {
   answered: boolean;
   /** L'appelant écoute l'annonce / laisse un message : plus personne ne sonne */
   inMessage?: boolean;
+  /** Un « Décrocher » mobile est en cours (Redirect envoyé) : les suivants sont refusés */
+  claiming?: boolean;
   /** Canal Asterisk de l'appelant (pour le rediriger vers un mobile qui décroche) */
   channel: string;
   /** Client prioritaire (société ou société mère marquée « prioritaire ») */
   priority: boolean;
   startedAt: number;
 };
+
+/** Délais (ms) des nouvelles vérifications du message vocal si le fichier n'est pas encore là */
+const VOICEMAIL_RETRY_MS = [5_000, 20_000];
 
 /** "PJSIP/alice-0000001a" -> "alice" */
 const endpointOf = (channel = '') => /^PJSIP\/(.+)-[0-9a-f]+$/.exec(channel)?.[1] ?? null;
@@ -35,7 +40,10 @@ const endpointOf = (channel = '') => /^PJSIP\/(.+)-[0-9a-f]+$/.exec(channel)?.[1
  */
 export class CallTracker {
   private live = new Map<string, LiveCall>();
-  private agentIds = new Map<string, number>();
+  /** Appels qui patientent pour laisser passer un appel prioritaire ou plus ancien (purgés à la fin de l'appel). */
+  readonly yielding = new Set<string>();
+  /** Appels vus par CoreShowChannels après une (re)connexion AMI ; null hors restauration. */
+  private restoring: Set<string> | null = null;
   /** Appels arrivés hors horaires (signalés par /internal/route, parfois avant leur création). */
   private afterHours = new Set<string>();
 
@@ -63,6 +71,8 @@ export class CallTracker {
 
   /** Après reconnexion AMI : termine les appels dont le canal n'existe plus (pas sur une simple erreur de transport). */
   private async reconcile() {
+    this.restoring = new Set();
+    await this.ami.action({ Action: 'CoreShowChannels' }); // les canaux arrivent en événements CoreShowChannel
     for (const [linkedid, call] of [...this.live.entries()]) {
       const res = await this.ami.action({ Action: 'Status', Channel: call.channel });
       if (res.Response === 'Error' && /no such channel/i.test(res.Message ?? '')) {
@@ -75,7 +85,8 @@ export class CallTracker {
   /** Agents en communication ou en temps après appel (exclus de la sonnerie hotline). */
   busyAgents(agentIds: number[] = []): Set<number> {
     const set = new Set<number>(agentIds.filter((id) => realtime.inWrapUp(id)));
-    for (const c of this.live.values()) if (c.answered && c.agentId) set.add(c.agentId);
+    // Appel sortant : l'agent est occupé dès qu'il compose, avant même le décroché
+    for (const c of this.live.values()) if ((c.answered || c.direction === 'outbound') && c.agentId) set.add(c.agentId);
     return set;
   }
 
@@ -120,16 +131,19 @@ export class CallTracker {
   }
 
   /** Message vocal enregistré par Asterisk (Record) : <voicemailDir>/<linkedid>.wav */
-  private async checkVoicemail(callId: number, linkedid: string) {
+  private async checkVoicemail(callId: number, linkedid: string, attempt = 0) {
     try {
       const { size } = await stat(path.join(config.voicemailDir, `${linkedid}.wav`));
       const seconds = Math.round((size - 44) / 16000); // WAV 8 kHz, 16 bits, mono
-      if (seconds < 1) return; // raccroché au bip
+      if (seconds < 1) throw new Error('fichier vide'); // en cours de finalisation, ou raccroché au bip
       log.info('Message vocal enregistré', { linkedid, callId, seconds });
       await pool.query('UPDATE calls SET voicemail_sec = $2 WHERE id = $1', [callId, seconds]);
       realtime.broadcast('call', await getCall(callId));
     } catch {
-      /* pas de message */
+      // Fichier absent ou pas encore finalisé : on retente quelques fois (sinon message invisible et jamais purgé)
+      if (attempt < VOICEMAIL_RETRY_MS.length) {
+        setTimeout(() => void this.checkVoicemail(callId, linkedid, attempt + 1), VOICEMAIL_RETRY_MS[attempt]);
+      }
     }
   }
 
@@ -137,11 +151,10 @@ export class CallTracker {
     return [...this.live.values()].map((c) => c.id);
   }
 
+  /** Pas de cache : un agent recréé / base restaurée donnerait un id périmé (violation de clé étrangère). */
   private async agentId(username: string | null) {
     if (!username) return null;
-    if (this.agentIds.has(username)) return this.agentIds.get(username)!;
     const { rows } = await pool.query('SELECT id FROM agents WHERE username = $1', [username]);
-    if (rows[0]) this.agentIds.set(username, rows[0].id);
     return rows[0]?.id ?? null;
   }
 
@@ -154,7 +167,10 @@ export class CallTracker {
     if (!call || call.direction !== 'inbound') return 'gone';
     if (call.answered) return 'taken';
     if (call.inMessage) return 'voicemail';
+    if (call.claiming) return 'taken'; // un autre agent est déjà en train de décrocher : un seul Redirect
+    call.claiming = true;
     const res = await this.ami.action({ Action: 'Redirect', Channel: call.channel, Context: 'claim', Exten: username, Priority: '1' });
+    if (res.Response !== 'Success') call.claiming = false;
     log.info('Appel pris depuis le mobile', { linkedid, agent: username, result: res.Response, reason: res.Message });
     return res.Response === 'Success' ? 'ok' : 'gone';
   }
@@ -177,11 +193,9 @@ export class CallTracker {
     realtime.broadcast('call', call);
   }
 
-  /** Fin d'un appel (Hangup ou reconcile) : mise à jour en base, temps après appel, message vocal. */
-  private async finalize(linkedid: string, call: LiveCall, e: AmiMessage = {}) {
-    this.live.delete(linkedid);
-    log.info('Fin d’appel', { linkedid, callId: call.id, answered: call.answered, cause: e.Cause, causeText: e['Cause-txt'] });
-    await pool.query(
+  /** Clôt la ligne en base (durée, statut) : partagé par la fin d'appel et les appels orphelins d'avant un redémarrage. */
+  private closeRow(id: number) {
+    return pool.query(
       `UPDATE calls SET ended_at = now(),
          status = CASE WHEN answered_at IS NOT NULL THEN 'answered'
                        WHEN direction = 'inbound' THEN 'missed' ELSE 'failed' END,
@@ -189,13 +203,57 @@ export class CallTracker {
          duration_sec = CASE WHEN answered_at IS NOT NULL
                              THEN EXTRACT(EPOCH FROM now() - answered_at)::int ELSE 0 END
        WHERE id = $1`,
-      [call.id],
+      [id],
     );
-    realtime.broadcast('call', await getCall(call.id));
-    // Temps après appel : l'agent ne sonne pas tout de suite, le temps de finir sa note
-    if (call.answered && call.agentId) {
-      realtime.setWrapUp(call.agentId, (await getSettings()).wrapUpSeconds);
+  }
+
+  /**
+   * Après (re)démarrage : réintègre un appel encore présent dans Asterisk (canal de l'appelant) dont la ligne est ouverte en base,
+   * pour suivre sa fin et garder l'agent occupé.
+   */
+  private async restoreChannel(e: AmiMessage) {
+    this.restoring?.add(e.Linkedid);
+    if (e.Uniqueid !== e.Linkedid || this.live.has(e.Linkedid)) return;
+    const { rows } = await pool.query(
+      'SELECT id, direction, agent_id, answered_at FROM calls WHERE linkedid = $1 AND ended_at IS NULL',
+      [e.Linkedid],
+    );
+    const row = rows[0];
+    if (!row) return;
+    const full = await getCall(row.id);
+    this.live.set(e.Linkedid, {
+      id: row.id, direction: row.direction, agentId: row.agent_id, answered: row.answered_at !== null,
+      channel: e.Channel, priority: !!full?.priority, startedAt: Date.now(),
+    });
+    log.info('Appel en cours retrouvé après redémarrage', { linkedid: e.Linkedid, callId: row.id });
+  }
+
+  /** Fin de CoreShowChannels : les lignes ouvertes dont le canal a disparu sont closes (durée calculée). */
+  private async closeOrphans() {
+    const seen = this.restoring;
+    this.restoring = null;
+    if (!seen) return;
+    const { rows } = await pool.query('SELECT id, linkedid FROM calls WHERE ended_at IS NULL');
+    for (const r of rows) {
+      if (seen.has(r.linkedid) || this.live.has(r.linkedid)) continue;
+      log.warn('Appel orphelin clos après redémarrage', { linkedid: r.linkedid, callId: r.id });
+      await this.closeRow(r.id);
+      realtime.broadcast('call', await getCall(r.id));
     }
+  }
+
+  /** Fin d'un appel (Hangup ou reconcile) : mise à jour en base, temps après appel, message vocal. */
+  private async finalize(linkedid: string, call: LiveCall, e: AmiMessage = {}) {
+    log.info('Fin d’appel', { linkedid, callId: call.id, answered: call.answered, cause: e.Cause, causeText: e['Cause-txt'] });
+    // Tout ce qui est asynchrone passe avant le retrait de `live` : l'agent reste « occupé » sans trou,
+    // et si la base échoue l'appel reste suivi (repris à la reconnexion AMI) au lieu d'être perdu
+    const wrapUp = call.answered && call.agentId ? (await getSettings()).wrapUpSeconds : 0;
+    await this.closeRow(call.id);
+    this.live.delete(linkedid);
+    this.yielding.delete(linkedid);
+    // Temps après appel : l'agent ne sonne pas tout de suite, le temps de finir sa note
+    if (call.answered && call.agentId) realtime.setWrapUp(call.agentId, wrapUp);
+    realtime.broadcast('call', await getCall(call.id));
     // Laisse à Asterisk le temps de finaliser le fichier enregistré
     if (call.direction === 'inbound' && !call.answered) {
       setTimeout(() => void this.checkVoicemail(call.id, linkedid), 1500);
@@ -228,16 +286,25 @@ export class CallTracker {
         // (diagnostic « ça a sonné chez moi ? » : à rapprocher des journaux de l'appli)
         if (call) log.info(`Sonnerie terminée sur ${e.DestChannel} : ${e.DialStatus}`, { linkedid: e.Linkedid, dest: e.DestChannel, status: e.DialStatus });
         if (!call || call.answered || e.DialStatus !== 'ANSWER') break;
+        // L'agent est résolu avant de marquer l'appel décroché (pas de fenêtre « répondu sans agent »)
+        const agentId = call.direction === 'inbound' ? await this.agentId(endpointOf(e.DestChannel)) : call.agentId;
+        const previous = call.agentId;
         call.answered = true;
-        if (call.direction === 'inbound') {
-          call.agentId = await this.agentId(endpointOf(e.DestChannel));
+        call.agentId = agentId ?? previous;
+        try {
+          // COALESCE : un destinataire non résolu (transfert externe…) n'efface pas l'agent déjà connu
+          await pool.query(
+            `UPDATE calls SET status = 'answered', answered_at = now(), agent_id = COALESCE($2, agent_id),
+               wait_sec = EXTRACT(EPOCH FROM now() - started_at)::int
+             WHERE id = $1`,
+            [call.id, call.agentId],
+          );
+        } catch (err) {
+          // La base est restée « sonnerie » : la mémoire ne doit pas dire « décroché »
+          call.answered = false;
+          call.agentId = previous;
+          throw err;
         }
-        await pool.query(
-          `UPDATE calls SET status = 'answered', answered_at = now(), agent_id = $2,
-             wait_sec = EXTRACT(EPOCH FROM now() - started_at)::int
-           WHERE id = $1`,
-          [call.id, call.agentId],
-        );
         log.info('Appel décroché', { linkedid: e.Linkedid, callId: call.id, agentId: call.agentId, by: e.DestChannel });
         realtime.broadcast('call', await getCall(call.id));
         break;
@@ -247,6 +314,12 @@ export class CallTracker {
         log.info(`Ligne de ${e.AOR} : ${e.ContactStatus}`, { aor: e.AOR, status: e.ContactStatus, uri: e.URI, userAgent: e.UserAgent });
         break;
       }
+      case 'CoreShowChannel':
+        await this.restoreChannel(e);
+        break;
+      case 'CoreShowChannelsComplete':
+        await this.closeOrphans();
+        break;
       case 'Hangup': {
         const call = this.live.get(e.Linkedid);
         if (!call || e.Uniqueid !== e.Linkedid) break;

@@ -44,13 +44,13 @@ export async function contactRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { number: string } }>('/contacts/lookup', async (req) => {
     const number = normalizeNumber(req.query.number);
     if (!number) return null;
-    const { rows } = await pool.query(`${CONTACT_SELECT} WHERE $1 = ANY(c.phones) LIMIT 1`, [number]);
+    const { rows } = await pool.query(`${CONTACT_SELECT} WHERE $1 = ANY(c.phones) ORDER BY c.id LIMIT 1`, [number]);
     const contact = rows[0] ?? null;
     const { rows: comp } = contact
       ? { rows: [] }
       : await pool.query(
           `SELECT co.id, co.name, par.name AS parent_name, COALESCE(co.priority OR par.priority, false) AS priority FROM companies co
-           LEFT JOIN companies par ON par.id = co.parent_id WHERE $1 = ANY(co.phones) LIMIT 1`,
+           LEFT JOIN companies par ON par.id = co.parent_id WHERE $1 = ANY(co.phones) ORDER BY co.id LIMIT 1`,
           [number],
         );
     const { rows: last } = await pool.query(

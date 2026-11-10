@@ -106,4 +106,102 @@ describe('CallTracker', () => {
     assert.ok(!tracker.busyAgents().has(7));
     assert.ok(row.ended_at);
   });
+
+  it('B20 : échec de l’UPDATE du décroché : la mémoire ne dit pas « décroché »', async () => {
+    ami.emit('event', newchannel);
+    await tracker.idle();
+    const ok = (pool as any).query;
+    (pool as any).query = async (sql: string, p: any[]) => {
+      if (sql.includes(`status = 'answered', answered_at = now()`)) throw new Error('db down');
+      return ok(sql, p);
+    };
+    ami.emit('event', dialEnd);
+    await tracker.idle();
+    (pool as any).query = ok;
+    assert.ok(!tracker.busyAgents().has(7));
+  });
+
+  it('B20 : échec de l’UPDATE de fin : l’appel reste suivi', async () => {
+    ami.emit('event', newchannel);
+    ami.emit('event', dialEnd);
+    await tracker.idle();
+    const ok = (pool as any).query;
+    (pool as any).query = async (sql: string, p: any[]) => {
+      if (sql.includes('SET ended_at = now()')) throw new Error('db down');
+      return ok(sql, p);
+    };
+    ami.emit('event', hangup);
+    await tracker.idle();
+    (pool as any).query = ok;
+    assert.deepEqual(tracker.liveCallIds(), [1]);
+  });
+
+  it('B19 : agent occupé pendant la clôture, puis après appel ; appel sortant = occupé', async () => {
+    const wraps: number[] = [];
+    (realtime as any).setWrapUp = (id: number) => wraps.push(id);
+    ami.emit('event', newchannel);
+    ami.emit('event', dialEnd);
+    await tracker.idle();
+    let busyDuringUpdate: boolean | undefined;
+    const ok = (pool as any).query;
+    (pool as any).query = async (sql: string, p: any[]) => {
+      if (sql.includes('SET ended_at = now()')) busyDuringUpdate = tracker.busyAgents().has(7);
+      return ok(sql, p);
+    };
+    ami.emit('event', hangup);
+    await tracker.idle();
+    (pool as any).query = ok;
+    (realtime as any).setWrapUp = () => {};
+    assert.equal(busyDuringUpdate, true);
+    assert.deepEqual(wraps, [7]);
+
+    ami.emit('event', { Event: 'DialBegin', Linkedid: 'L2', Channel: 'PJSIP/alice-0000002a', DialString: '0102030405@ovh' });
+    await tracker.idle();
+    assert.ok(tracker.busyAgents().has(7), 'appel sortant non décroché : agent occupé');
+  });
+
+  it('B18 : deux « Décrocher » simultanés : un seul Redirect', async () => {
+    ami.emit('event', newchannel);
+    await tracker.idle();
+    let redirects = 0;
+    (ami as any).action = async () => {
+      redirects++;
+      await sleep(10);
+      return { Response: 'Success' };
+    };
+    const [a, b] = await Promise.all([tracker.claim('L1', 'alice'), tracker.claim('L1', 'bob')]);
+    assert.deepEqual([a, b], ['ok', 'taken']);
+    assert.equal(redirects, 1);
+  });
+
+  it('B35 : yielding est purgé à la fin de l’appel', async () => {
+    ami.emit('event', newchannel);
+    await tracker.idle();
+    tracker.yielding.add('L1');
+    ami.emit('event', hangup);
+    await tracker.idle();
+    assert.equal(tracker.yielding.has('L1'), false);
+  });
+
+  it('B10 : redémarrage : appel retrouvé dans Asterisk réintégré, appel disparu clos', async () => {
+    const ok = (pool as any).query;
+    const closed: number[] = [];
+    (pool as any).query = async (sql: string, p: any[]) => {
+      if (sql.includes('AND ended_at IS NULL')) return { rows: [{ id: 5, direction: 'inbound', agent_id: 7, answered_at: new Date() }] };
+      if (sql.includes('WHERE ended_at IS NULL')) return { rows: [{ id: 5, linkedid: 'L1' }, { id: 6, linkedid: 'L9' }] };
+      if (sql.includes('SET ended_at = now()')) {
+        closed.push(p[0]);
+        return { rows: [] };
+      }
+      return ok(sql, p);
+    };
+    ami.emit('connected');
+    ami.emit('event', { Event: 'CoreShowChannel', Uniqueid: 'L1', Linkedid: 'L1', Channel: 'PJSIP/ovh-0000001a' });
+    ami.emit('event', { Event: 'CoreShowChannelsComplete' });
+    await tracker.idle();
+    (pool as any).query = ok;
+    assert.deepEqual(closed, [6]);
+    assert.deepEqual(tracker.liveCallIds(), [5]);
+    assert.ok(tracker.busyAgents().has(7));
+  });
 });

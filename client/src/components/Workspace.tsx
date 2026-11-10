@@ -1,6 +1,6 @@
 import { AlertTriangle, BarChart3, BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, apiBase, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
+import { api, apiBase, setCallActive, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
 import { formatDate, formatNumber } from '../lib/format';
 import { logger, setClientLogLevel } from '../lib/logger';
 import { android } from '../lib/native';
@@ -54,6 +54,9 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     void sp.start();
     return () => void sp.stop();
   }, [session.sip]);
+
+  // Un 401 pendant un appel est différé jusqu'à sa fin (voir expireSession)
+  useEffect(() => setCallActive(!!phone.call), [phone.call]);
 
   // --- Appli Android : le service natif garde le lien avec le serveur pour sonner écran verrouillé
   const [notice, setNotice] = useState('');
@@ -185,7 +188,15 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const myWrapUntil = agents.find((a) => a.id === me.id)?.wrapUntil ?? null;
   const setPresence = (status: Presence) => {
     logger.info(`Statut choisi : ${status}`);
-    void api('/presence', { method: 'PUT', body: { status } });
+    // Mise à jour optimiste, annulée avec message visible si le serveur refuse
+    const previous = myStatus;
+    const apply = (st: Presence) => setAgents((prev) => prev.map((a) => (a.id === me.id ? { ...a, status: st } : a)));
+    apply(status);
+    api('/presence', { method: 'PUT', body: { status } }).catch((e) => {
+      logger.warn('Changement de statut refusé', { status, error: (e as Error).message });
+      apply(previous);
+      setNotice(`Statut non modifié : ${(e as Error).message}`);
+    });
   };
   const myCall = Object.values(liveCalls).find((c) => c.agent_id === me.id) ?? null;
   const dial = (n: string) => void phoneRef.current?.dial(n);
@@ -224,7 +235,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             <strong>{me.display_name}</strong>
             <span className="muted small">@{me.username}</span>
           </div>
-          <button className="icon-btn" title="Se déconnecter" onClick={() => { android?.onLogout(); onLogout(); }}>
+          <button className="icon-btn" title="Se déconnecter" onClick={() => { phoneRef.current?.hangup(); android?.onLogout(); onLogout(); }}>
             <LogOut size={18} />
           </button>
         </div>

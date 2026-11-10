@@ -1,4 +1,6 @@
-const BASE = import.meta.env?.VITE_API_URL ?? 'http://localhost:3000';
+import { android } from './native';
+
+const BASE =import.meta.env?.VITE_API_URL ?? 'http://localhost:3000';
 const STORAGE_KEY = 'openhotline.session';
 
 export type Me = { id: number; username: string; display_name: string; is_admin: boolean };
@@ -114,10 +116,30 @@ export function setSession(s: AuthSession | null) {
   }
 }
 
-/** Session expirée ou refusée par le serveur : on l'oublie et on recharge (retour à l'écran de connexion). */
+let callActive = false;
+let expiryPending = false;
+
+/** Session expirée ou refusée par le serveur : on l'oublie et on recharge (retour à l'écran de connexion).
+ *  Pendant un appel, on diffère jusqu'à sa fin (pas de média coupé sans BYE) ; un seul passage même si plusieurs requêtes échouent. */
 export function expireSession() {
+  if (callActive) {
+    expiryPending = true;
+    return;
+  }
+  if (expiryPending) return;
+  expiryPending = true;
+  android?.onLogout(); // le service natif ne doit plus faire sonner un agent déconnecté
   setSession(null);
   location.reload();
+}
+
+/** Indique si un appel est en cours ; à sa fin, une expiration différée est appliquée. */
+export function setCallActive(active: boolean) {
+  callActive = active;
+  if (!active && expiryPending) {
+    expiryPending = false;
+    expireSession();
+  }
 }
 
 export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {

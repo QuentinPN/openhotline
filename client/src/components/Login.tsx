@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type AuthSession } from '../lib/api';
 import { logger } from '../lib/logger';
+import { android } from '../lib/native';
 import { DownloadLinks } from './DownloadLinks';
 
 export function Login({ onLogin }: { onLogin: (s: AuthSession) => void }) {
@@ -47,6 +48,11 @@ export function Login({ onLogin }: { onLogin: (s: AuthSession) => void }) {
         <button className="btn primary block" disabled={busy || !username || !password}>
           {busy ? 'Connexion…' : 'Se connecter'}
         </button>
+        {android && (
+          <button type="button" className="btn block" onClick={() => android?.changeServer()}>
+            Changer de serveur
+          </button>
+        )}
         <DownloadLinks />
       </form>
     </div>
