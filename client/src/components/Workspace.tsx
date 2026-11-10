@@ -1,6 +1,6 @@
 import { AlertTriangle, BarChart3, BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, apiBase, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
+import { api, apiBase, setCallActive, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
 import { formatDate, formatNumber } from '../lib/format';
 import { logger, setClientLogLevel } from '../lib/logger';
 import { android } from '../lib/native';
@@ -55,6 +55,9 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     return () => void sp.stop();
   }, [session.sip]);
 
+  // Un 401 pendant un appel est différé jusqu'à sa fin (voir expireSession)
+  useEffect(() => setCallActive(!!phone.call), [phone.call]);
+
   // --- Appli Android : le service natif garde le lien avec le serveur pour sonner écran verrouillé
   const [notice, setNotice] = useState('');
   useEffect(() => {
@@ -81,6 +84,15 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     return () => window.removeEventListener('openhotline-claim', claim);
   }, [phone.registered]);
 
+  // Fin d'appel (et pas au démarrage, où l'appel décroché depuis la notification n'est pas encore là) :
+  // l'appli Android cesse de s'afficher par-dessus l'écran verrouillé
+  const inCall = !!phone.call;
+  const wasInCall = useRef(false);
+  useEffect(() => {
+    if (wasInCall.current && !inCall) android?.onCallEnded?.();
+    wasInCall.current = inCall;
+  }, [inCall]);
+
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(''), 6000);
@@ -91,10 +103,10 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const loadAgents = useCallback(() => api<Agent[]>('/agents').then(setAgents).catch(() => {}), []);
   const loadStats = useCallback(() => api<Stats>('/calls/stats').then(setStats).catch(() => {}), []);
 
-  useEffect(() => {
+  // Chargé au démarrage puis à chaque reconnexion temps réel (rattrape les événements manqués)
+  const loadAll = useCallback(() => {
     void loadAgents();
     void loadStats();
-    logger.info('Appli démarrée', { agent: me.username, version: '0.5' });
     api<HotlineSettings>('/settings')
       .then((s) => {
         setCategories(s.categories);
@@ -105,6 +117,13 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     api<Call[]>('/calls/live')
       .then((calls) => setLiveCalls(Object.fromEntries(calls.map((c) => [c.id, c]))))
       .catch(() => {});
+    setContactsVersion((v) => v + 1);
+  }, [loadAgents, loadStats]);
+
+  useEffect(() => {
+    logger.info('Appli démarrée', { agent: me.username, version: '0.5' });
+    // Sans attendre le temps réel (qui peut être coupé) : rechargé aussi à chaque (re)connexion
+    loadAll();
 
     return connectRealtime(
       session.token,
@@ -136,8 +155,9 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
         }
       },
       setOnline,
+      loadAll,
     );
-  }, [session.token, loadAgents, loadStats]);
+  }, [session.token, loadStats, loadAll]);
 
   // --- Sonnerie + notification système à l'arrivée d'un appel
   const incoming = phone.call?.state === 'incoming';
@@ -168,7 +188,15 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const myWrapUntil = agents.find((a) => a.id === me.id)?.wrapUntil ?? null;
   const setPresence = (status: Presence) => {
     logger.info(`Statut choisi : ${status}`);
-    void api('/presence', { method: 'PUT', body: { status } });
+    // Mise à jour optimiste, annulée avec message visible si le serveur refuse
+    const previous = myStatus;
+    const apply = (st: Presence) => setAgents((prev) => prev.map((a) => (a.id === me.id ? { ...a, status: st } : a)));
+    apply(status);
+    api('/presence', { method: 'PUT', body: { status } }).catch((e) => {
+      logger.warn('Changement de statut refusé', { status, error: (e as Error).message });
+      apply(previous);
+      setNotice(`Statut non modifié : ${(e as Error).message}`);
+    });
   };
   const myCall = Object.values(liveCalls).find((c) => c.agent_id === me.id) ?? null;
   const dial = (n: string) => void phoneRef.current?.dial(n);
@@ -207,7 +235,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             <strong>{me.display_name}</strong>
             <span className="muted small">@{me.username}</span>
           </div>
-          <button className="icon-btn" title="Se déconnecter" onClick={() => { android?.onLogout(); onLogout(); }}>
+          <button className="icon-btn" title="Se déconnecter" onClick={() => { phoneRef.current?.hangup(); android?.onLogout(); onLogout(); }}>
             <LogOut size={18} />
           </button>
         </div>

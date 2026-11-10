@@ -1,8 +1,10 @@
 import { Check, Hand, Phone, Undo2, UserPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, apiObjectUrl, type Call, type CallDetail, type Me } from '../lib/api';
+import { callContactLabel } from '../lib/callerLabel';
+import { canFollowUp } from '../lib/followUp';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
-import { CallIcon, callSummary } from './CallHistory';
+import { CallIcon, callSummary, transferNote } from './CallHistory';
 import { CategoryPicker } from './CategoryPicker';
 
 type Props = {
@@ -57,8 +59,8 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
           <div className="detail-caller">
             <CallIcon call={call} />
             <div>
-              <div className="title">{call.contact_name ?? formatNumber(call.number)}</div>
-              {call.contact_name && <div className="sub">{formatNumber(call.number)}{call.contact_company && ` · ${call.contact_company}`}{call.parent_name && ` (groupe ${call.parent_name})`}</div>}
+              <div className="title">{callContactLabel(call) ?? formatNumber(call.number)}</div>
+              {callContactLabel(call) && <div className="sub">{formatNumber(call.number)}{call.contact_matches <= 1 && call.contact_company && ` · ${call.contact_company}`}{call.contact_matches <= 1 && call.parent_name && ` (groupe ${call.parent_name})`}</div>}
             </div>
           </div>
 
@@ -66,7 +68,7 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
             <dt>Date</dt><dd>{formatDate(call.started_at)}</dd>
             <dt>Type</dt><dd>{call.direction === 'inbound' ? 'Entrant' : 'Sortant'}{call.after_hours && ' · hors horaires'}</dd>
             <dt>Résultat</dt><dd>{callSummary(call)}</dd>
-            <dt>{call.direction === 'inbound' ? 'Décroché par' : 'Appelé par'}</dt><dd>{call.agent_name ?? '–'}</dd>
+            <dt>{call.direction === 'inbound' ? 'Décroché par' : 'Appelé par'}</dt><dd>{call.agent_name ?? '–'}{transferNote(call)}</dd>
             <dt>Attente</dt><dd>{formatDuration(call.wait_sec)}</dd>
             <dt>Durée</dt><dd>{formatDuration(call.duration_sec)}</dd>
             {call.status === 'missed' && (
@@ -92,7 +94,7 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
             {call.number && (
               <button className="btn primary" onClick={() => onCallBack(call)}><Phone size={16} /> Rappeler</button>
             )}
-            {call.status === 'missed' && !call.callback_at && call.assigned_to !== me.id && (
+            {canFollowUp(call) && !call.callback_at && call.assigned_to !== me.id && (
               <button
                 className="btn"
                 onClick={() =>
@@ -104,13 +106,13 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
                 <Hand size={16} /> Je m'en occupe
               </button>
             )}
-            {call.status === 'missed' && !call.callback_at && call.assigned_to === me.id && (
+            {canFollowUp(call) && !call.callback_at && call.assigned_to === me.id && (
               <button className="btn ghost" onClick={() => api(`/calls/${id}/assign`, { body: { assign: false } }).then(load)}>
                 Je ne m'en occupe plus
               </button>
             )}
-            {call.status === 'missed' && (
-              <button className="btn" onClick={() => api<CallDetail>(`/calls/${id}/callback`, { method: 'POST', body: {} }).then(load)}>
+            {canFollowUp(call) && (
+              <button className="btn" onClick={() => api<CallDetail>(`/calls/${id}/callback`, { body: { done: !call.callback_at } }).then(load)}>
                 {call.callback_at ? <><Undo2 size={16} /> Remettre à rappeler</> : <><Check size={16} /> Marquer comme rappelé</>}
               </button>
             )}

@@ -1,6 +1,8 @@
 import { Hand, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, StickyNote, UserPlus, Voicemail } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Call, type Me, type Stats } from '../lib/api';
+import { callContactLabel } from '../lib/callerLabel';
+import { canFollowUp } from '../lib/followUp';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
 
 type Filter = 'all' | 'callback' | 'mine' | 'voicemail' | 'missed' | 'inbound' | 'outbound';
@@ -32,9 +34,13 @@ export function CallIcon({ call }: { call: Call }) {
   return <PhoneIncoming className="ic-in" size={18} />;
 }
 
+/** « · Transféré à X » quand l'appel a fini chez un autre agent que celui qui a décroché */
+export const transferNote = (c: Call) =>
+  c.last_agent_id && c.last_agent_id !== c.agent_id ? ` · Transféré à ${c.last_agent_name ?? '?'}` : '';
+
 export function callSummary(c: Call): string {
   if (!c.ended_at) {
-    if (c.status === 'answered') return `En cours avec ${c.agent_name ?? '?'}`;
+    if (c.status === 'answered') return `En cours avec ${c.last_agent_name ?? c.agent_name ?? '?'}`;
     if (c.status !== 'missed') return 'Sonne…';
     return c.assigned_name ? `Sur la messagerie… · ${c.assigned_name} s'en occupe` : 'Sur la messagerie…';
   }
@@ -46,7 +52,7 @@ export function callSummary(c: Call): string {
     return c.assigned_name ? `${what} · ${c.assigned_name} s'en occupe` : what;
   }
   if (c.status === 'failed') return `Sans réponse · ${c.agent_name ?? ''}`;
-  return `${c.direction === 'inbound' ? 'Pris par' : 'Appelé par'} ${c.agent_name ?? '?'} · ${formatDuration(c.duration_sec)}`;
+  return `${c.direction === 'inbound' ? 'Pris par' : 'Appelé par'} ${c.agent_name ?? '?'}${transferNote(c)} · ${formatDuration(c.duration_sec)}`;
 }
 
 function matches(c: Call, f: Filter, me: Me, category: string) {
@@ -139,11 +145,11 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
             <CallIcon call={c} />
             <div className="grow">
               <div className="title">
-                {c.contact_name ?? formatNumber(c.number)}
-                {c.contact_company && <span className="muted"> · {c.contact_company}{c.parent_name && ` (${c.parent_name})`}</span>}
+                {callContactLabel(c) ?? formatNumber(c.number)}
+                {c.contact_matches <= 1 && c.contact_company && <span className="muted"> · {c.contact_company}{c.parent_name && ` (${c.parent_name})`}</span>}
               </div>
               <div className="sub">
-                {c.contact_name && <>{formatNumber(c.number)} · </>}
+                {callContactLabel(c) && <>{formatNumber(c.number)} · </>}
                 {callSummary(c)}
                 {c.category && <span className="tag">{c.category}</span>}
               </div>
@@ -155,7 +161,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
             )}
             <span className="muted small nowrap">{formatDate(c.started_at)}</span>
             <div className="row-actions" onClick={(e) => e.stopPropagation()}>
-              {c.status === 'missed' && !c.callback_at && !c.assigned_to && (
+              {canFollowUp(c) && !c.callback_at && !c.assigned_to && (
                 <button className="icon-btn" title="Je m'en occupe" onClick={() => api(`/calls/${c.id}/assign`, { body: { assign: true } }).catch((e) => alert((e as Error).message))}>
                   <Hand size={18} />
                 </button>

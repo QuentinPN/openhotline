@@ -1,5 +1,5 @@
-import { KeyRound, Trash2, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { KeyRound, RotateCcw, Trash2, UserPlus } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { api, type Agent, type Me } from '../lib/api';
 
 type Props = { me: Me; agents: Agent[]; busyIds: Set<number | null>; onChanged: () => void };
@@ -16,6 +16,15 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
   const [form, setForm] = useState({ username: '', display_name: '', password: '', is_admin: false });
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
+
+  // Agents désactivés (administrateurs uniquement) ; rechargés quand `agents` change (désactivation, réactivation)
+  const [inactive, setInactive] = useState<(Agent & { active: boolean })[]>([]);
+  useEffect(() => {
+    if (!me.is_admin) return;
+    api<(Agent & { active: boolean })[]>('/agents?all=1')
+      .then((all) => setInactive(all.filter((a) => !a.active)))
+      .catch(() => {});
+  }, [me.is_admin, agents]);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,6 +46,17 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
     try {
       await api(`/agents/${a.id}/password`, { method: 'PUT', body: { password } });
       alert('Mot de passe modifié.');
+    } catch (err) {
+      alert((err as Error).message);
+    }
+  };
+
+  const reactivate = async (a: Agent) => {
+    const password = prompt(`Nouveau mot de passe pour réactiver ${a.display_name} (8 caractères minimum) :`);
+    if (!password) return;
+    try {
+      await api(`/agents/${a.id}/reactivate`, { body: { password } });
+      onChanged();
     } catch (err) {
       alert((err as Error).message);
     }
@@ -90,6 +110,24 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
           );
         })}
       </ul>
+
+      {me.is_admin && inactive.length > 0 && (
+        <>
+          <h2>Désactivés</h2>
+          <ul className="list">
+            {inactive.map((a) => (
+              <li key={a.id} className="list-row">
+                <div className="avatar">{a.display_name.slice(0, 1).toUpperCase()}</div>
+                <div className="grow">
+                  <div className="title">{a.display_name}</div>
+                  <div className="sub">@{a.username}</div>
+                </div>
+                <button className="icon-btn" title="Réactiver" onClick={() => reactivate(a)}><RotateCcw size={18} /></button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

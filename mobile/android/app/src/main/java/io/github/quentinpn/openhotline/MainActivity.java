@@ -3,6 +3,7 @@ package io.github.quentinpn.openhotline;
 import android.Manifest;
 import android.app.Activity;
 import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -19,6 +20,7 @@ import android.webkit.WebViewClient;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Affiche l'appli web de la hotline et fait le lien avec le service d'appels. */
 public class MainActivity extends Activity {
@@ -32,7 +34,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private PermissionRequest pendingMicRequest;
     /** Appel à prendre (linkedid), après "Décrocher" dans la notification. Lu par l'appli web. */
-    volatile String pendingClaim;
+    final AtomicReference<String> pendingClaim = new AtomicReference<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +58,7 @@ public class MainActivity extends Activity {
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
                     } else {
+                        if (pendingMicRequest != null) pendingMicRequest.deny(); // ne pas laisser la précédente sans réponse
                         pendingMicRequest = request;
                         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERMS);
                     }
@@ -68,8 +71,12 @@ public class MainActivity extends Activity {
                 String server = Prefs.server(MainActivity.this);
                 Uri url = req.getUrl();
                 if (server != null && url.getHost() != null && url.getHost().equals(Uri.parse(server).getHost())) return false;
-                if ("file".equals(url.getScheme())) return false;
-                startActivity(new Intent(Intent.ACTION_VIEW, url));
+                if ("file".equals(url.getScheme()) && url.toString().startsWith("file:///android_asset/")) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, url));
+                } catch (ActivityNotFoundException e) {
+                    AppLog.w("Lien non ouvrable : " + url);
+                }
                 return true;
             }
         });
@@ -89,18 +96,23 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         handleIntent(intent);
         // L'appli tournait déjà : on la prévient qu'un appel est à prendre
-        if (pendingClaim != null) web.evaluateJavascript("window.dispatchEvent(new Event('openhotline-claim'))", null);
+        if (pendingClaim.get() != null) web.evaluateJavascript("window.dispatchEvent(new Event('openhotline-claim'))", null);
     }
 
     private void handleIntent(Intent intent) {
         if (intent != null && ACTION_ANSWER.equals(intent.getAction())) {
-            pendingClaim = intent.getStringExtra(EXTRA_CLAIM);
-            AppLog.i("Décrocher depuis la notification : appel " + pendingClaim);
+            String claim = intent.getStringExtra(EXTRA_CLAIM);
+            pendingClaim.set(claim);
+            AppLog.i("Décrocher depuis la notification : appel " + claim);
             CallNotifications.cancelIncoming(this);
-            // Décroché depuis l'écran verrouillé : on s'affiche par-dessus
-            setShowWhenLocked(true);
-            setTurnScreenOn(true);
+            // Décroché depuis l'écran verrouillé : on s'affiche par-dessus jusqu'à la fin de l'appel (WebBridge.onCallEnded)
+            showOverLockScreen(true);
         }
+    }
+
+    void showOverLockScreen(boolean show) {
+        setShowWhenLocked(show);
+        setTurnScreenOn(show);
     }
 
     private void askBasicPermissions() {
@@ -154,9 +166,10 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() {
+    protected void onStop() {
+        // onStop (et non onPause) : un dialogue ou le multi-fenêtre met en pause sans cacher l'appli
         inForeground = false;
-        super.onPause();
+        super.onStop();
     }
 
     @Override

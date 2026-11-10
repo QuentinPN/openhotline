@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { CALL_SELECT, pool } from '../db.js';
-import { buildReport, monthLabel, previousMonth, reportCsv, sendReport, smtpConfigured } from '../reports.js';
+import { MONTH, buildReport, monthLabel, previousMonth, reportCsv, sendReport, smtpConfigured } from '../reports.js';
 import { getSettings } from '../settings.js';
 
 type MonthQuery = { month?: string; notes?: string };
@@ -9,9 +9,10 @@ export async function reportRoutes(app: FastifyInstance) {
   app.addHook('preHandler', app.auth);
 
   /** Vue d'ensemble du mois : chaque société mère, ses appels et l'état de l'envoi. */
-  app.get<{ Querystring: MonthQuery }>('/reports', async (req) => {
+  app.get<{ Querystring: MonthQuery }>('/reports', async (req, reply) => {
     const { timezone, reportsAuto } = await getSettings();
     const month = req.query.month ?? previousMonth(timezone);
+    if (!MONTH.test(month)) return reply.code(400).send({ error: 'Mois invalide (AAAA-MM)' });
     const { rows } = await pool.query(
       `WITH m AS (
          SELECT x.group_id,

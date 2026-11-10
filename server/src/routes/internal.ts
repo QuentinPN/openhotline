@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CallTracker } from '../callTracker.js';
-import { config } from '../config.js';
+import { isInternalToken } from '../config.js';
 import { pool } from '../db.js';
 import { moduleLog } from '../log.js';
 import { realtime } from '../realtime.js';
@@ -9,12 +9,9 @@ import { getSettings, isOpen } from '../settings.js';
 /** Routes appelées par Asterisk (CURL dans extensions.conf). */
 const log = moduleLog('routing');
 
-/** Appels qui patientent pour laisser passer un appel prioritaire ou plus ancien. */
-const yieldingCalls = new Set<string>();
-
 export async function internalRoutes(app: FastifyInstance, { tracker }: { tracker: CallTracker }) {
   app.addHook('onRequest', async (req, reply) => {
-    if ((req.query as { token?: string }).token !== config.internalToken) return reply.code(403).send('');
+    if (!isInternalToken((req.query as { token?: string }).token)) return reply.code(403).send('');
   });
 
   /** Ouvert ou fermé ? Réponse "open-25-1-120" : état, secondes de sonnerie, messagerie (1/0), attente max en file. */
@@ -40,7 +37,7 @@ export async function internalRoutes(app: FastifyInstance, { tracker }: { tracke
     const busy = tracker.busyAgents(rows.map((a) => a.id));
     const n = rows.filter((a) => busy.has(a.id) && realtime.isOnline(a.id) && realtime.getPresence(a.id) === 'available').length;
     // Un appel qui laisse passer un client prioritaire (ou plus ancien) reste en file même si un agent est libre
-    const yielding = req.query.linkedid && yieldingCalls.has(req.query.linkedid) ? 1 : 0;
+    const yielding = req.query.linkedid && tracker.yielding.has(req.query.linkedid) ? 1 : 0;
     log.debug('File d’attente : agents occupés', { linkedid: req.query.linkedid, busy: n, yielding: !!yielding });
     reply.type('text/plain');
     return String(n + yielding);
@@ -56,11 +53,11 @@ export async function internalRoutes(app: FastifyInstance, { tracker }: { tracke
     reply.type('text/plain');
     const linkedid = req.query.linkedid;
     if (linkedid && tracker.mustWait(linkedid, targets.length)) {
-      yieldingCalls.add(linkedid);
+      tracker.yielding.add(linkedid);
       log.info('Agents à faire sonner : aucun (laisse passer un appel prioritaire ou plus ancien)', { linkedid, free: targets });
       return '';
     }
-    if (linkedid) yieldingCalls.delete(linkedid);
+    if (linkedid) tracker.yielding.delete(linkedid);
     // Diagnostic : pourquoi chaque agent sonne ou non
     log.info(`Agents à faire sonner : ${targets.join(', ') || 'aucun'}`, {
       linkedid,

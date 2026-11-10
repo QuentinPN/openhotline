@@ -9,8 +9,10 @@ import {
   Web,
 } from 'sip.js';
 import type { SipConfig } from './api';
+import { createBackoff } from './backoff';
 import { toDialable } from './format';
 import { logger } from './logger';
+import { callErrorMessage } from './sipErrors';
 
 /** Journaux de SIP.js renvoyés vers le journal de l'appli (trace = messages SIP complets). */
 const sipLog = (level: string, category: string, _label: string | undefined, content: string) => {
@@ -42,6 +44,10 @@ export class Softphone {
   private audio = new Audio();
   private state: PhoneState = { registered: false, call: null, error: null };
   private stopped = false;
+  private backoff = createBackoff();
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  // Attente/transfert en cours : évite les doubles REFER / re-INVITE simultanés
+  private controlBusy = false;
 
   constructor(private cfg: SipConfig, private onChange: (s: PhoneState) => void) {
     this.audio.autoplay = true;
@@ -60,12 +66,16 @@ export class Softphone {
         onInvite: (inv) => this.onInvite(inv),
         onConnect: () => {
           logger.info('Connecté au serveur téléphonique', { wsUrl: cfg.wsUrl });
-          void this.registerer.register().catch((e) => logger.error('Inscription à la ligne refusée', { error: String(e) }));
+          this.backoff.reset();
+          // Après une reconnexion le Registerer peut déjà être « Registered » et ne rien réémettre : on se fie à l'acceptation du REGISTER
+          void this.registerer
+            .register({ requestDelegate: { onAccept: () => this.set({ registered: true }) } })
+            .catch((e) => logger.error('Inscription à la ligne refusée', { error: String(e) }));
         },
         onDisconnect: (error) => {
-          logger.warn('Déconnecté du serveur téléphonique, reconnexion dans 3 s', { error: error ? String(error) : undefined });
+          logger.warn('Déconnecté du serveur téléphonique, reconnexion…', { error: error ? String(error) : undefined });
           this.set({ registered: false });
-          if (!this.stopped) setTimeout(() => this.ua.reconnect().catch(() => {}), 3000);
+          this.scheduleReconnect();
         },
       },
     });
@@ -82,12 +92,23 @@ export class Softphone {
     } catch (e) {
       logger.error('Serveur téléphonique injoignable', { wsUrl: this.cfg.wsUrl, error: String(e) });
       this.set({ error: 'Serveur téléphonique injoignable' });
-      setTimeout(() => !this.stopped && this.ua.reconnect().catch(() => {}), 3000);
+      this.scheduleReconnect();
     }
+  }
+
+  /** Nouvelle tentative de connexion avec délai croissant, jusqu'au succès (ou à l'arrêt). */
+  private scheduleReconnect() {
+    if (this.stopped || this.retryTimer) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (!this.stopped) this.ua.reconnect().catch(() => this.scheduleReconnect());
+    }, this.backoff.next());
   }
 
   async stop() {
     this.stopped = true;
+    clearTimeout(this.retryTimer);
+    this.hangup(); // ne pas laisser un correspondant en attente (déconnexion, démontage)
     await this.registerer.unregister().catch(() => {});
     await this.ua.stop();
   }
@@ -95,6 +116,10 @@ export class Softphone {
   async dial(input: string) {
     const target = toDialable(input);
     if (!target || this.session) return;
+    if (!this.state.registered) {
+      this.set({ error: 'La ligne n’est pas encore connectée' });
+      return;
+    }
     const uri = UserAgent.makeURI(`sip:${target}@${this.cfg.domain}`);
     if (!uri) return;
     const inviter = new Inviter(this.ua, uri, {
@@ -104,25 +129,22 @@ export class Softphone {
     this.track(inviter, { state: 'calling', direction: 'out', number: input, displayName: '' });
     await inviter.invite().catch((e) => {
       logger.error('Appel sortant impossible', { number: target, error: String(e) });
-      this.micError();
+      this.set({ error: callErrorMessage(e) });
       this.end();
     });
   }
 
   async answer() {
-    if (this.session instanceof Invitation && this.state.call?.state === 'incoming') {
+    // Sans effet si déjà décroché (double clic, F9 répété, prise depuis Android)
+    if (this.session instanceof Invitation && this.session.state === SessionState.Initial && this.state.call?.state === 'incoming') {
       logger.info('Décroché', { number: this.state.call.number });
       try {
         await this.session.accept({ sessionDescriptionHandlerOptions: { constraints: { audio: true, video: false } } });
       } catch (e) {
-        logger.error('Impossible de décrocher (micro ?)', { error: String(e) });
-        this.micError();
+        logger.error('Impossible de décrocher', { error: String(e) });
+        this.set({ error: callErrorMessage(e) });
       }
     }
-  }
-
-  private micError() {
-    this.set({ error: 'Micro inaccessible : autorisez le micro pour OpenHotline puis réessayez' });
   }
 
   hangup() {
@@ -144,11 +166,13 @@ export class Softphone {
 
   async toggleHold() {
     const call = this.state.call;
-    if (!call || !this.session || call.state !== 'active') return;
+    if (!call || !this.session || call.state !== 'active' || this.controlBusy) return;
+    this.controlBusy = true;
     const hold = !call.held;
     logger.debug(hold ? 'Mise en attente' : 'Reprise');
     this.session.sessionDescriptionHandlerOptionsReInvite = { hold } as Web.SessionDescriptionHandlerOptions;
-    await this.session.invite().then(() => this.setCall({ held: hold }), () => {});
+    const s = this.session;
+    await s.invite().then(() => this.session === s && this.setCall({ held: hold }), () => {}).finally(() => (this.controlBusy = false));
   }
 
   dtmf(tone: string) {
@@ -160,7 +184,9 @@ export class Softphone {
   transfer(target: string) {
     const uri = UserAgent.makeURI(`sip:${toDialable(target) || target}@${this.cfg.domain}`);
     logger.info('Transfert', { target });
-    if (uri && this.session?.state === SessionState.Established) void this.session.refer(uri);
+    if (!uri || this.session?.state !== SessionState.Established || this.controlBusy) return;
+    this.controlBusy = true;
+    this.session.refer(uri).catch((e) => logger.error('Transfert impossible', { error: String(e) })).finally(() => (this.controlBusy = false));
   }
 
   private get sdh() {
@@ -188,6 +214,7 @@ export class Softphone {
 
   private track(session: Session, call: Omit<PhoneCall, 'answeredAt' | 'muted' | 'held'>) {
     this.session = session;
+    this.controlBusy = false;
     this.state = { ...this.state, error: null };
     this.set({ call: { ...call, answeredAt: null, muted: false, held: false } });
     session.stateChange.addListener((s) => {
@@ -209,6 +236,7 @@ export class Softphone {
 
   private end() {
     this.session = null;
+    this.controlBusy = false;
     this.audio.srcObject = null;
     this.set({ call: null });
   }

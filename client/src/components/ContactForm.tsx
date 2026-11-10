@@ -15,6 +15,7 @@ export function ContactForm({ initial, onClose, onSaved }: Props) {
     notes: initial.notes ?? '',
   });
   const [error, setError] = useState('');
+  const [saved, setSaved] = useState<Contact | null>(null); // enregistré, avec avertissement de numéro partagé
   const [companies, setCompanies] = useState<Company[]>([]);
   useEffect(() => void api<Company[]>('/companies').then(setCompanies).catch(() => {}), []);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -27,7 +28,8 @@ export function ContactForm({ initial, onClose, onSaved }: Props) {
       const saved = initial.id
         ? await api<Contact>(`/contacts/${initial.id}`, { method: 'PUT', body })
         : await api<Contact>('/contacts', { body });
-      onSaved(saved);
+      if (saved.conflicts?.length) setSaved(saved); // non bloquant : l'agent ferme après lecture
+      else onSaved(saved);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -53,9 +55,18 @@ export function ContactForm({ initial, onClose, onSaved }: Props) {
         <label>E-mail<input type="email" value={form.email} onChange={set('email')} /></label>
         <label>Notes<textarea rows={3} value={form.notes} onChange={set('notes')} placeholder="Infos utiles pour les collègues (contrat, interlocuteur habituel…)" /></label>
         {error && <p className="error">{error}</p>}
+        {saved?.conflicts?.length ? (
+          <p className="small">
+            Enregistré. Ce numéro est aussi celui de {saved.conflicts.map((c) => (c.company_name ? `${c.name} (${c.company_name})` : c.name)).join(', ')}.
+          </p>
+        ) : null}
         <div className="row end">
           <button type="button" className="btn ghost" onClick={onClose}>Annuler</button>
-          <button className="btn primary">Enregistrer</button>
+          {saved ? (
+            <button type="button" className="btn primary" onClick={() => onSaved(saved)}>Fermer</button>
+          ) : (
+            <button className="btn primary">Enregistrer</button>
+          )}
         </div>
       </form>
     </div>

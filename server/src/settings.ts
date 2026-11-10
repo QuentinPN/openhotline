@@ -56,9 +56,9 @@ export const DEFAULT_SETTINGS: HotlineSettings = {
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Nettoie des réglages reçus du client ; lève une erreur lisible si invalides. */
-export function validateSettings(input: any): HotlineSettings {
-  const s = { ...DEFAULT_SETTINGS, ...input } as HotlineSettings;
+/** Nettoie des réglages reçus du client (champs absents repris de `base`) ; lève une erreur lisible si invalides. */
+export function validateSettings(input: any, base: HotlineSettings = DEFAULT_SETTINGS): HotlineSettings {
+  const s = { ...base, ...input } as HotlineSettings;
   if (!['auto', 'open', 'closed'].includes(s.mode)) throw new Error('Mode invalide');
   try {
     new Intl.DateTimeFormat('fr-FR', { timeZone: s.timezone });
@@ -117,11 +117,18 @@ export async function getSettings(): Promise<HotlineSettings> {
   return rows[0] ? { ...DEFAULT_SETTINGS, ...rows[0].value } : DEFAULT_SETTINGS;
 }
 
-export async function saveSettings(s: HotlineSettings) {
+/**
+ * Enregistre seulement les champs fournis (fusion jsonb en un seul UPDATE) : un PUT partiel
+ * ne remet pas les autres champs aux défauts et deux écritures concurrentes ne s'écrasent pas.
+ */
+export async function saveSettings(input: any) {
+  const base = await getSettings();
+  const s = validateSettings(input, base);
+  const patch = Object.fromEntries(Object.entries(s).filter(([k]) => input && typeof input === 'object' && k in input));
   await pool.query(
     `INSERT INTO settings (key, value) VALUES ('hotline', $1)
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [s],
+     ON CONFLICT (key) DO UPDATE SET value = settings.value || EXCLUDED.value, updated_at = now()`,
+    [patch],
   );
 }
 

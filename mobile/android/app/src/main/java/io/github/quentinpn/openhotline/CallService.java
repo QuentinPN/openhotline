@@ -43,6 +43,7 @@ public class CallService extends Service {
     private long retryDelay = 2000;
     private String myStatus = "available";
     private String pendingLinkedId;
+    private String scheduledLinkedId; // sonnerie programmée (délai de 800 ms) mais pas encore affichée
     private final Runnable reconnectTask = this::connect;
     private ConnectivityManager.NetworkCallback networkCallback;
 
@@ -209,9 +210,18 @@ public class CallService extends Service {
             String caller = name != null ? name : number;
             String base = name != null ? number + (company != null ? " · " + company : "") : "Appel hotline";
             String detail = call.optBoolean("priority") ? "★ Client prioritaire · " + base : base;
+            if (linkedId.equals(pendingLinkedId)) return; // déjà programmé, affiché ou refusé : pas de nouvelle sonnerie
+            // Un seul appel sonne à la fois : un autre appel est ignoré tant que le courant n'est pas terminé
+            String current = CallNotifications.ringingLinkedId != null ? CallNotifications.ringingLinkedId : scheduledLinkedId;
+            if (!shouldRing(current, linkedId)) {
+                AppLog.i("Appel " + linkedId + " : ignoré (l'appel " + current + " sonne déjà)");
+                return;
+            }
             // Petit délai : un appel hors horaires est signalé juste après sa création, il ne doit pas sonner
             pendingLinkedId = linkedId;
+            scheduledLinkedId = linkedId;
             handler.postDelayed(() -> {
+                if (linkedId.equals(scheduledLinkedId)) scheduledLinkedId = null;
                 if (linkedId.equals(pendingLinkedId)) {
                     AppLog.i("Appel " + linkedId + " : sonnerie du téléphone (" + caller + ")");
                     CallNotifications.showIncoming(this, linkedId, caller, detail);
@@ -219,11 +229,17 @@ public class CallService extends Service {
             }, 800);
         } else {
             if (linkedId.equals(pendingLinkedId)) pendingLinkedId = null;
+            if (linkedId.equals(scheduledLinkedId)) scheduledLinkedId = null;
             if (linkedId.equals(CallNotifications.ringingLinkedId)) {
                 AppLog.i("Appel " + linkedId + " : fin de sonnerie (" + call.optString("status") + ", " + call.optString("agent_name", "") + ")");
                 CallNotifications.cancelIncoming(this); // décroché par un collègue, raccroché, messagerie...
             }
         }
+    }
+
+    /** Un seul appel sonne à la fois : on accepte s'il n'y a pas d'appel courant (null) ou si c'est le même. */
+    static boolean shouldRing(String current, String incoming) {
+        return current == null || current.equals(incoming);
     }
 
     /** +33612345678 -> 06 12 34 56 78 */
@@ -239,7 +255,9 @@ public class CallService extends Service {
         AppLog.flush();
         stopped = true;
         handler.removeCallbacksAndMessages(null);
-        if (socket != null) socket.close(1000, "stop");
+        WebSocket old = socket;
+        socket = null; // les callbacks de cette connexion seront ignorés (pas de notification fantôme)
+        if (old != null) old.close(1000, "stop");
         try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback); } catch (Exception ignored) {}
         CallNotifications.cancelIncoming(this);
         super.onDestroy();

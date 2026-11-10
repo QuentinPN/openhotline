@@ -17,7 +17,7 @@ export class AmiClient extends EventEmitter {
   private pending = new Map<string, (msg: AmiMessage) => void>();
   connected = false;
 
-  constructor(private opts: { host: string; port: number; user: string; password: string }) {
+  constructor(private opts: { host: string; port: number; user: string; password: string; actionTimeoutMs?: number }) {
     super();
   }
 
@@ -56,7 +56,14 @@ export class AmiClient extends EventEmitter {
       if (!this.socket || this.socket.destroyed) return resolve({ Response: 'Error', Message: 'not connected' });
       const id = String(++this.actionId);
       if (fields.Action !== 'Login') log.debug(`Action ${fields.Action}`, { fields });
-      this.pending.set(id, resolve);
+      // Sans réponse d'Asterisk, on n'attend pas indéfiniment (la file d'événements de CallTracker en dépend)
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) resolve({ Response: 'Error', Message: 'timeout' });
+      }, this.opts.actionTimeoutMs ?? 10_000);
+      this.pending.set(id, (msg) => {
+        clearTimeout(timer);
+        resolve(msg);
+      });
       const payload = Object.entries({ ...fields, ActionID: id })
         .map(([k, v]) => `${k}: ${v}`)
         .join('\r\n');

@@ -25,7 +25,7 @@ export type ReportCall = {
 
 export type Report = Awaited<ReturnType<typeof buildReport>>;
 
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export function monthLabel(month: string) {
   const [y, m] = month.split('-').map(Number);
@@ -216,7 +216,19 @@ export async function sendReport(r: Report, to: string[]) {
  * Envoi automatique : à partir du 1er du mois à 7 h, chaque société mère ayant des destinataires
  * reçoit le rapport du mois écoulé (une seule fois, même si le serveur a été arrêté entre-temps).
  */
+let monthlyRunning = false; // garde de ré-entrance : un passage plus long que 30 min ne doit pas être doublé
+
 export async function runMonthlyReports(log: { info: (m: string) => void; error: (m: string) => void }) {
+  if (monthlyRunning) return;
+  monthlyRunning = true;
+  try {
+    await runMonthlyReportsOnce(log);
+  } finally {
+    monthlyRunning = false;
+  }
+}
+
+async function runMonthlyReportsOnce(log: { info: (m: string) => void; error: (m: string) => void }) {
   const s = await getSettings();
   if (!s.reportsAuto || !smtpConfigured()) return;
   const parts = Object.fromEntries(
@@ -233,11 +245,18 @@ export async function runMonthlyReports(log: { info: (m: string) => void; error:
     [month],
   );
   for (const g of rows) {
+    // On réserve la ligne d'envoi AVANT le mail : un échec d'écriture ou un crash ne provoque plus de renvoi en boucle
+    const { rows: reserved } = await pool.query(
+      `INSERT INTO report_sends (company_id, month, recipients) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING company_id`,
+      [g.id, month, g.report_emails],
+    );
+    if (!reserved[0]) continue; // déjà envoyé (ou en cours) par un autre passage ou manuellement
     try {
       await sendReport(await buildReport(g.id, month), g.report_emails);
       log.info(`Rapport ${month} envoyé (société ${g.id}) à ${g.report_emails.join(', ')}`);
     } catch (e) {
       log.error(`Rapport ${month} (société ${g.id}) non envoyé : ${(e as Error).message}`);
+      await pool.query('DELETE FROM report_sends WHERE company_id = $1 AND month = $2', [g.id, month]).catch(() => {}); // sera retenté
     }
   }
 }

@@ -13,7 +13,7 @@ import { getSettings } from './settings.js';
 import { migrate, pool } from './db.js';
 import { realtime } from './realtime.js';
 import { agentRoutes } from './routes/agents.js';
-import { authRoutes, randomSecret } from './routes/auth.js';
+import { activeAgent, authRoutes, randomSecret } from './routes/auth.js';
 import { callRoutes } from './routes/calls.js';
 import { companyRoutes } from './routes/companies.js';
 import { contactRoutes } from './routes/contacts.js';
@@ -25,7 +25,8 @@ import { reportRoutes } from './routes/reports.js';
 import { runMonthlyReports } from './reports.js';
 import { settingsRoutes } from './routes/settings.js';
 
-export type TokenPayload = { id: number; username: string; isAdmin: boolean };
+/** tv = version des jetons de l'agent (cf. agents.token_version) : changer le mot de passe invalide les anciens jetons */
+export type TokenPayload = { id: number; username: string; isAdmin: boolean; tv?: number };
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
@@ -60,6 +61,10 @@ await app.register(websocket);
 app.decorate('auth', async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     await req.jwtVerify();
+    // Le jeton ne suffit pas : l'agent doit toujours être actif (droits relus en base)
+    const agent = await activeAgent(req.user.id, req.user.tv);
+    if (!agent) throw new Error('agent inactif');
+    req.user.isAdmin = agent.isAdmin;
   } catch {
     return reply.code(401).send({ error: 'Non authentifié' });
   }
@@ -69,12 +74,16 @@ app.decorate('adminOnly', async (req: FastifyRequest, reply: FastifyReply) => {
 });
 
 // Temps réel : événements d'appels, présence, contacts
-app.get<{ Querystring: { token?: string } }>('/ws', { websocket: true }, (socket, req) => {
+app.get<{ Querystring: { token?: string } }>('/ws', { websocket: true }, async (socket, req) => {
   try {
-    const user = app.jwt.verify<TokenPayload>(req.query.token ?? '');
+    const token = app.jwt.verify<TokenPayload>(req.query.token ?? '');
+    const user = await activeAgent(token.id, token.tv);
+    if (!user) throw new Error('agent inactif');
+    // Fermée pendant la vérification : ne pas l'enregistrer (son « close » est déjà passé)
+    if (socket.readyState !== socket.OPEN) return;
     realtime.add(user.id, socket, { agent: user.username, ip: req.ip, ua: req.headers['user-agent'] });
   } catch {
-    app.log.warn({ mod: 'realtime', ip: req.ip }, 'Connexion temps réel refusée (jeton invalide ou expiré)');
+    app.log.warn({ mod: 'realtime', ip: req.ip }, 'Connexion temps réel refusée (jeton invalide, expiré ou agent désactivé)');
     socket.close(4001, 'unauthorized');
   }
 });
@@ -97,8 +106,11 @@ await app.register(logRoutes);
 
 await migrate();
 setLogLevel((await getSettings()).logLevel);
+await realtime.loadPresence();
+realtime.startHeartbeat();
 
-// Premier démarrage : création du compte administrateur
+// Premier démarrage : création du compte administrateur.
+// Les agents désactivés comptent : leurs identifiants ne sont jamais réutilisés, un admin désactivé se réactive depuis l'équipe.
 const { rows } = await pool.query('SELECT count(*)::int AS n FROM agents');
 if (rows[0].n === 0) {
   await pool.query(
@@ -110,7 +122,8 @@ if (rows[0].n === 0) {
 }
 
 ami.on('connected', () => syncAgentsToAsterisk(ami).catch((e) => app.log.error(e)));
-await syncAgentsToAsterisk(ami);
+// Un échec (dossier non inscriptible...) ne doit pas empêcher l'API de démarrer
+await syncAgentsToAsterisk(ami).catch((e) => app.log.error(e));
 tracker.start();
 line.start();
 ami.start();
@@ -123,8 +136,12 @@ let lastPurge = 0;
 const reportsTick = () => {
   runMonthlyReports(moduleLog('reports')).catch((e) => app.log.error(e));
   if (Date.now() - lastPurge > 24 * 3600_000) {
-    lastPurge = Date.now();
-    purgeOldData(moduleLog('retention')).catch((e) => app.log.error(e));
+    // Horodatage posé seulement après succès : une purge échouée est retentée au prochain passage (30 min)
+    purgeOldData(moduleLog('retention'))
+      .then(() => {
+        lastPurge = Date.now();
+      })
+      .catch((e) => app.log.error(e));
   }
 };
 setTimeout(reportsTick, 60_000);
