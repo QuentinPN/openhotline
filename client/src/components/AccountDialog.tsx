@@ -2,6 +2,7 @@ import { KeyRound, LogOut } from 'lucide-react';
 import type { Me } from '../lib/api';
 import { DownloadLinks } from './DownloadLinks';
 import { Modal } from './Modal';
+import { SecuritySettings } from './SecuritySettings';
 import { changePassword } from './Team';
 
 /** « Mon compte » : identité, mot de passe, applis à installer, déconnexion. */
@@ -21,6 +22,7 @@ export function AccountDialog({ me, onClose, onLogout }: { me: Me; onClose: () =
       >
         <KeyRound size={16} /> Changer mon mot de passe
       </button>
+      <SecuritySettings />
       <DownloadLinks />
       <div className="row end">
         <button className="btn" onClick={onLogout}><LogOut size={16} /> Se déconnecter</button>

@@ -21,12 +21,49 @@ export const isInternalToken = (v: unknown): boolean => {
   return typeof v === 'string' && timingSafeEqual(h(v), h(config.internalToken));
 };
 
+const corsOrigin = env('CORS_ORIGIN', 'http://localhost:5173');
+
+/** Application Android (facultatif) : empreintes SHA-256 du certificat de signature, « AA:BB:... » séparées par des virgules. */
+const androidPackage = env('ANDROID_PACKAGE', '').trim();
+/** Empreinte SHA-256 valide : 32 octets hexadécimaux séparés par « : ». */
+const FINGERPRINT_RE = /^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$/;
+const androidCertSha256 = env('ANDROID_CERT_SHA256', '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
+  .filter((s) => FINGERPRINT_RE.test(s) || (console.warn(`ANDROID_CERT_SHA256 : empreinte ignorée (format AA:BB:... sur 32 octets attendu) : ${s}`), false));
+/** Origine WebAuthn d'une app Android : « android:apk-key-hash: » + empreinte en base64url sans padding. */
+export const androidOrigin = (fingerprint: string): string =>
+  `android:apk-key-hash:${Buffer.from(fingerprint.replace(/:/g, ''), 'hex').toString('base64url')}`;
+
+/** Identifiant de site WebAuthn : WEBAUTHN_RP_ID, sinon l'hôte de la première origine de CORS_ORIGIN ; vide si indéductible. */
+const rpId = (() => {
+  const explicit = env('WEBAUTHN_RP_ID', '');
+  if (explicit) return explicit;
+  try {
+    return new URL(corsOrigin.split(',')[0].trim()).hostname;
+  } catch {
+    console.warn('Passkeys désactivées : WEBAUTHN_RP_ID absent et CORS_ORIGIN n’est pas une URL');
+    return '';
+  }
+})();
+
 export const config = {
   port: Number(env('PORT', '3000')),
   host: env('HOST', '0.0.0.0'),
   databaseUrl: env('DATABASE_URL', 'postgres://openhotline:openhotline@localhost:5432/openhotline'),
   jwtSecret: secret('JWT_SECRET', 'dev-secret-a-changer'),
-  corsOrigin: env('CORS_ORIGIN', 'http://localhost:5173'),
+  corsOrigin,
+  // WebAuthn (passkeys) : par défaut déduit de CORS_ORIGIN si vide (première origine pour l'identifiant du site)
+  webauthn: {
+    rpId,
+    origins: [
+      ...(env('WEBAUTHN_ORIGIN', '') || corsOrigin).split(',').map((o) => o.trim()),
+      ...(androidPackage ? androidCertSha256.map(androidOrigin) : []),
+    ],
+    rpName: env('WEBAUTHN_RP_NAME', 'OpenHotline'),
+  },
+  android: { package: androidPackage, certSha256: androidCertSha256 },
   internalToken: secret('INTERNAL_TOKEN', 'dev-internal-token'),
   admin: {
     username: env('ADMIN_USERNAME', 'admin'),

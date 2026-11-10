@@ -5,11 +5,22 @@
 
 export type ConfirmOptions = { title: string; message?: string; confirmLabel?: string; danger?: boolean };
 export type PasswordOptions = { title: string; message?: string; confirmLabel?: string };
+export type TextOptions = {
+  title: string;
+  message?: string;
+  label: string;
+  confirmLabel?: string;
+  initial?: string;
+  type?: 'text' | 'password';
+  inputMode?: 'text' | 'numeric';
+  maxLength?: number;
+};
 
 /** `id` : chaque fenêtre est nouvelle, même si elle en remplace une autre (focus et état remis à zéro) */
 export type Dialog =
   | ({ kind: 'confirm'; id: number; resolve: (ok: boolean) => void } & ConfirmOptions)
-  | ({ kind: 'password'; id: number; resolve: (password: string | null) => void } & PasswordOptions);
+  | ({ kind: 'password'; id: number; resolve: (password: string | null) => void } & PasswordOptions)
+  | ({ kind: 'text'; id: number; resolve: (value: string | null) => void } & TextOptions);
 
 export type Toast = { id: number; message: string; tone: 'ok' | 'error' };
 
@@ -50,6 +61,10 @@ export const confirmDialog = (options: ConfirmOptions) =>
 /** Demande un nouveau mot de passe (saisi deux fois) ; renvoie null si l'utilisateur annule. */
 export const askPassword = (options: PasswordOptions) =>
   new Promise<string | null>((resolve) => open({ kind: 'password', id: nextDialogId++, ...options, resolve }));
+
+/** Demande une saisie simple (nom, code, mot de passe actuel) ; renvoie null si l'utilisateur annule. */
+export const askText = (options: TextOptions) =>
+  new Promise<string | null>((resolve) => open({ kind: 'text', id: nextDialogId++, ...options, resolve }));
 
 let nextId = 1;
 const TOAST_MS = 6000;

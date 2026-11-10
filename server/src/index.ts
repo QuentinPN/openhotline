@@ -25,7 +25,7 @@ import { runMonthlyReports } from './reports.js';
 import { settingsRoutes } from './routes/settings.js';
 
 /** tv = version des jetons de l'agent (cf. agents.token_version) : changer le mot de passe invalide les anciens jetons */
-export type TokenPayload = { id: number; username: string; isAdmin: boolean; tv?: number };
+export type TokenPayload = { id: number; username: string; isAdmin: boolean; tv?: number; purpose?: 'mfa' };
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
@@ -61,7 +61,7 @@ app.decorate('auth', async (req: FastifyRequest, reply: FastifyReply) => {
   try {
     await req.jwtVerify();
     // Le jeton ne suffit pas : l'agent doit toujours être actif (droits relus en base)
-    const agent = await activeAgent(req.user.id, req.user.tv);
+    const agent = await activeAgent(req.user.id, req.user.tv, req.user.purpose);
     if (!agent) throw new Error('agent inactif');
     req.user.isAdmin = agent.isAdmin;
   } catch {
@@ -76,7 +76,7 @@ app.decorate('adminOnly', async (req: FastifyRequest, reply: FastifyReply) => {
 app.get<{ Querystring: { token?: string } }>('/ws', { websocket: true }, async (socket, req) => {
   try {
     const token = app.jwt.verify<TokenPayload>(req.query.token ?? '');
-    const user = await activeAgent(token.id, token.tv);
+    const user = await activeAgent(token.id, token.tv, token.purpose);
     if (!user) throw new Error('agent inactif');
     // Fermée pendant la vérification : ne pas l'enregistrer (son « close » est déjà passé)
     if (socket.readyState !== socket.OPEN) return;
