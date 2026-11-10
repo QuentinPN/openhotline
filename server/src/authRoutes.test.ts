@@ -63,3 +63,29 @@ test('login avec TOTP actif : mfaRequired, jeton intermédiaire refusé comme se
   const session = await app.inject({ method: 'POST', url: '/auth/login/totp', payload: { mfaToken: ok.json().token, code: generateSync({ secret }) } });
   assert.equal(session.statusCode, 401);
 });
+
+test('TOTP, passkeys : activation et suppression exigent le mot de passe actuel', async () => {
+  const hash = await bcrypt.hash('bon-mot-de-passe', 4);
+  const calls: string[] = [];
+  (pool as any).query = async (sql: string) => {
+    calls.push(sql);
+    return { rows: sql.includes('password_hash') ? [{ password_hash: hash }] : [{ totp_enabled: false }], rowCount: 1 };
+  };
+  const app = Fastify();
+  app.decorate('auth', async (req: any) => {
+    req.user = { id: 3, username: 'c', isAdmin: false };
+  });
+  await app.register((await import('@fastify/jwt')).default, { secret: 'x' });
+  await app.register(authRoutes);
+  const writes = () => calls.filter((s) => /^(UPDATE|DELETE)/.test(s)).length;
+  const setup = (payload: object) => app.inject({ method: 'POST', url: '/auth/totp/setup', payload });
+  const del = (payload: object) => app.inject({ method: 'DELETE', url: '/auth/passkeys/abc', payload });
+  assert.equal((await setup({})).statusCode, 401);
+  assert.equal((await setup({ password: 'faux' })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'DELETE', url: '/auth/passkeys/abc' })).statusCode, 401);
+  assert.equal((await del({ password: 'faux' })).statusCode, 401);
+  assert.equal(writes(), 0);
+  assert.equal((await setup({ password: 'bon-mot-de-passe' })).statusCode, 200);
+  assert.equal((await del({ password: 'bon-mot-de-passe' })).statusCode, 200);
+  assert.equal(writes(), 2);
+});

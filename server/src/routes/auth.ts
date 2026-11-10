@@ -69,6 +69,23 @@ function beginAttempt(req: FastifyRequest, reply: FastifyReply, login: string, u
   };
 }
 
+/**
+ * Confirmation du mot de passe actuel de l'agent connecté, avant une action sensible (une session volée ne suffit pas).
+ * Même limiteur que le login : empêche le bruteforce du mot de passe. Renvoie false si refusé (réponse 401/429 déjà envoyée).
+ */
+export async function confirmPassword(req: FastifyRequest, reply: FastifyReply, password: unknown): Promise<boolean> {
+  // Une seule clé par agent pour toutes les confirmations : pas de quota d'essais multiplié par le nombre d'actions
+  const succeed = beginAttempt(req, reply, `confirm:${req.user.id}`);
+  if (!succeed) return false;
+  const { rows } = await pool.query('SELECT password_hash FROM agents WHERE id = $1', [req.user.id]);
+  if (!rows[0] || !(await bcrypt.compare(String(password ?? ''), rows[0].password_hash))) {
+    reply.code(401).send({ error: 'Mot de passe incorrect' });
+    return false;
+  }
+  succeed();
+  return true;
+}
+
 /** Réponse de connexion complète, commune au mot de passe, au TOTP et aux passkeys. */
 function sessionResponse(app: FastifyInstance, agent: any) {
   return {
@@ -224,7 +241,8 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   /** Démarre l'activation du TOTP : le secret reste « en attente » tant qu'un code valide n'a pas été saisi. */
-  app.post('/auth/totp/setup', { preHandler: app.auth }, async (req, reply) => {
+  app.post<{ Body: { password: string } }>('/auth/totp/setup', { preHandler: app.auth }, async (req, reply) => {
+    if (!(await confirmPassword(req, reply, req.body?.password))) return;
     const { rows } = await pool.query('SELECT totp_enabled FROM agents WHERE id = $1', [req.user.id]);
     if (rows[0].totp_enabled) return reply.code(409).send({ error: 'La double authentification est déjà active' });
     const secret = generateSecret();
@@ -241,14 +259,7 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Body: { password: string } }>('/auth/totp/disable', { preHandler: app.auth }, async (req, reply) => {
-    // Même limiteur que le login : empêche le bruteforce du mot de passe depuis une session volée
-    const succeed = beginAttempt(req, reply, `totp-disable:${req.user.id}`);
-    if (!succeed) return;
-    const { rows } = await pool.query('SELECT password_hash FROM agents WHERE id = $1', [req.user.id]);
-    if (!(await bcrypt.compare(String(req.body?.password ?? ''), rows[0].password_hash))) {
-      return reply.code(401).send({ error: 'Mot de passe incorrect' });
-    }
-    succeed();
+    if (!(await confirmPassword(req, reply, req.body?.password))) return;
     await clearTotp(req.user.id);
     return { ok: true };
   });
@@ -259,7 +270,9 @@ export async function authRoutes(app: FastifyInstance) {
     return { recoveryCodes: await replaceRecoveryCodes(req.user.id) };
   });
 
-  app.post('/auth/passkeys/register/options', { onRequest: passkeysConfigured, preHandler: app.auth }, async (req) => {
+  // Mot de passe exigé ici : le défi créé par cette étape est indispensable à /register/verify (takeChallenge)
+  app.post<{ Body: { password: string } }>('/auth/passkeys/register/options', { onRequest: passkeysConfigured, preHandler: app.auth }, async (req, reply) => {
+    if (!(await confirmPassword(req, reply, req.body?.password))) return;
     const { rows } = await pool.query('SELECT id, transports FROM agent_passkeys WHERE agent_id = $1', [req.user.id]);
     const options = await generateRegistrationOptions({
       rpName: webauthn.rpName,
@@ -303,7 +316,8 @@ export async function authRoutes(app: FastifyInstance) {
     },
   );
 
-  app.delete<{ Params: { id: string } }>('/auth/passkeys/:id', { preHandler: app.auth }, async (req, reply) => {
+  app.delete<{ Params: { id: string }; Body: { password: string } }>('/auth/passkeys/:id', { preHandler: app.auth }, async (req, reply) => {
+    if (!(await confirmPassword(req, reply, req.body?.password))) return;
     const { rowCount } = await pool.query('DELETE FROM agent_passkeys WHERE id = $1 AND agent_id = $2', [req.params.id, req.user.id]);
     return rowCount ? { ok: true } : reply.code(404).send({ error: 'Passkey introuvable' });
   });
