@@ -367,7 +367,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
           <kbd>F9</kbd>
         </div>
       </form>
-      <button className="link small center" onClick={onShowShortcuts}>Raccourcis clavier (?)</button>
+      <button className="link small center kbd-only" onClick={onShowShortcuts}>Raccourcis clavier (?)</button>
       {!phone.registered && <p className="small muted center">La ligne n'est pas encore connectée.</p>}
     </div>
   );

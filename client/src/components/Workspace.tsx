@@ -206,6 +206,16 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   };
   const addContact = (number?: string | null) => setContactDraft({ phones: number ? [number] : [] });
   const busyAgentIds = new Set(Object.values(liveCalls).filter((c) => c.status === 'answered').map((c) => c.agent_id));
+  // Changer de page referme le détail d'appel, qui sinon masque la nouvelle page
+  const go = (v: View) => {
+    setView(v);
+    setSelectedCallId(null);
+  };
+  const logout = () => {
+    phoneRef.current?.hangup();
+    android?.onLogout();
+    onLogout();
+  };
 
   const nav: { id: View; label: string; icon: typeof History; badge?: number }[] = [
     { id: 'history', label: 'Appels', icon: History, badge: stats?.to_callback },
@@ -223,7 +233,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
         </div>
         <nav>
           {nav.map((n) => (
-            <button key={n.id} className={`nav-item ${view === n.id ? 'active' : ''}`} onClick={() => setView(n.id)}>
+            <button key={n.id} className={`nav-item ${view === n.id ? 'active' : ''}`} onClick={() => go(n.id)}>
               <n.icon size={18} /> {n.label}
               {!!n.badge && <span className="badge">{n.badge}</span>}
             </button>
@@ -235,7 +245,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             <strong>{me.display_name}</strong>
             <span className="muted small">@{me.username}</span>
           </div>
-          <button className="icon-btn" title="Se déconnecter" onClick={() => { phoneRef.current?.hangup(); android?.onLogout(); onLogout(); }}>
+          <button className="icon-btn" title="Se déconnecter" onClick={logout}>
             <LogOut size={18} />
           </button>
         </div>
@@ -261,13 +271,21 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             </button>
           </div>
           <div className="status-chips">
-            <span className={`chip ${phone.registered ? 'ok' : 'ko'}`}>
+            {/* Pas de rouge pendant la connexion : c'est l'état normal au démarrage */}
+            <span className={`chip ${phone.registered ? 'ok' : ''}`}>
               <span className="dot" /> {phone.registered ? 'Ligne connectée' : 'Connexion à la ligne…'}
             </span>
             {phone.error && <span className="chip ko" role="alert">{phone.error}</span>}
             {!online && <span className="chip ko"><span className="dot" /> Serveur hors ligne</span>}
             {notice && <span className="chip ko" role="status">{notice}</span>}
-            <button className="icon-btn" title="Raccourcis clavier (?)" onClick={openShortcuts}><Keyboard size={18} /></button>
+            <button className="icon-btn kbd-only" title="Raccourcis clavier (?)" onClick={openShortcuts}><Keyboard size={18} /></button>
+            {/* Sur mobile, la barre latérale (et son bouton de déconnexion) est masquée */}
+            <span className="only-mobile mobile-me">
+              <span className="muted small">{me.display_name}</span>
+              <button className="icon-btn" title="Se déconnecter" aria-label="Se déconnecter" onClick={logout}>
+                <LogOut size={18} />
+              </button>
+            </span>
           </div>
         </header>
 
@@ -372,10 +390,11 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
       </section>
 
       <nav className="tabbar">
-        {[...nav, { id: 'phone' as View, label: 'Téléphone', icon: Phone }].map((n) => (
-          <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => setView(n.id)}>
+        {[...nav, { id: 'phone' as View, label: 'Téléphone', icon: Phone, badge: undefined }].map((n) => (
+          <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}>
             <n.icon size={20} />
             <span>{n.label}</span>
+            {!!n.badge && <span className="badge">{n.badge}</span>}
           </button>
         ))}
       </nav>

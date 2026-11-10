@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type DashboardStats } from '../lib/api';
-import { formatDay, formatDuration, plural } from '../lib/format';
+import { formatDay, formatDuration, plural, pluralize } from '../lib/format';
 
 const PERIODS = [
   { days: 7, label: '7 jours' },
@@ -166,7 +166,7 @@ export function Dashboard() {
       ) : (
         <>
           <div className="kpis">
-            <div className="kpi"><span>Appels reçus</span><strong>{k.inbound}</strong><small>{plural(k.outbound, 'appel')} passé{k.outbound > 1 ? 's' : ''}</small></div>
+            <div className="kpi"><span>Appels reçus</span><strong>{k.inbound}</strong><small>{plural(k.outbound, 'appel')} {pluralize(k.outbound, 'passé')}</small></div>
             <div className="kpi"><span>Taux de décroché</span><strong>{pct(k.answered, k.inbound - k.after_hours)} %</strong><small>{k.answered} décrochés pendant les horaires</small></div>
             <div className="kpi"><span>Attente moyenne</span><strong>{formatDuration(k.avg_wait)}</strong><small>avant décroché</small></div>
             <div className="kpi"><span>Durée moyenne</span><strong>{formatDuration(k.avg_duration)}</strong><small>par appel</small></div>

@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { useEscape } from '../lib/useEscape';
 
 const SHORTCUTS: [string, string][] = [
   ['F9  ou  Entrée', 'Décrocher un appel entrant'],
@@ -11,6 +12,7 @@ const SHORTCUTS: [string, string][] = [
 ];
 
 export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
+  useEscape(onClose);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-label="Raccourcis clavier">

@@ -16,7 +16,9 @@ export function formatDuration(sec: number | null | undefined): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   if (m >= 60) return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
-  return m ? `${m} min ${String(s).padStart(2, '0')}` : `${s} s`;
+  // Au-delà de 10 min, les secondes n'apportent rien et rendent « 38 min 00 » ambigu
+  if (m >= 10) return `${m} min`;
+  return m ? `${m} min ${String(s).padStart(2, '0')} s` : `${s} s`;
 }
 
 export function formatClock(ms: number): string {
@@ -34,8 +36,11 @@ export function formatDate(iso: string): string {
   return `${d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })} ${time}`;
 }
 
+/** Accord d'un mot seul : (1, 'filiale') -> "filiale", (2, 'filiale') -> "filiales" */
+export const pluralize = (n: number, word: string) => `${word}${n > 1 ? 's' : ''}`;
+
 /** 1 appel, 2 appels */
-export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
+export const plural = (n: number, word: string) => `${n} ${pluralize(n, word)}`;
 
 /** Jour AAAA-MM-JJ -> texte français (midi : pas de décalage de jour selon le fuseau). */
 export const formatDay = (d: string, options: Intl.DateTimeFormatOptions) =>

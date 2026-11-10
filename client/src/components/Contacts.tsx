@@ -1,8 +1,8 @@
-import { FileUp, Pencil, Phone, Plus, Search, Trash2 } from 'lucide-react';
+import { Pencil, Phone, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Contact } from '../lib/api';
 import { formatNumber } from '../lib/format';
-import { ImportDialog } from './ImportDialog';
+import { ImportButton, ImportDialog } from './ImportDialog';
 
 type Props = {
   version: number;
@@ -37,7 +37,7 @@ export function Contacts({ version, isAdmin, companyFilter, onClearCompany, onDi
   return (
     <div className="stack">
       <div className="row end">
-        {isAdmin && <button className="btn" onClick={() => setImporting(true)}><FileUp size={16} /> Importer (Excel)</button>}
+        {isAdmin && <ImportButton onClick={() => setImporting(true)} />}
         <button className="btn primary" onClick={onNew}><Plus size={16} /> Nouveau contact</button>
       </div>
       {importing && <ImportDialog onClose={() => setImporting(false)} onDone={() => {}} />}

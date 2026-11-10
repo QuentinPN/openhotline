@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Company, type Contact } from '../lib/api';
 import { formatNumber, splitList } from '../lib/format';
+import { useEscape } from '../lib/useEscape';
 import { CompanySelect } from './Companies';
 
 type Props = { initial: Partial<Contact>; onClose: () => void; onSaved: (c: Contact) => void };
@@ -17,6 +18,7 @@ export function ContactForm({ initial, onClose, onSaved }: Props) {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<Contact | null>(null); // enregistré, avec avertissement de numéro partagé
   const [companies, setCompanies] = useState<Company[]>([]);
+  useEscape(onClose);
   useEffect(() => void api<Company[]>('/companies').then(setCompanies).catch(() => {}), []);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm({ ...form, [k]: e.target.value });
@@ -61,7 +63,8 @@ export function ContactForm({ initial, onClose, onSaved }: Props) {
           </p>
         ) : null}
         <div className="row end">
-          <button type="button" className="btn ghost" onClick={onClose}>Annuler</button>
+          {/* Déjà enregistré : « Annuler » laisserait croire qu'on peut revenir en arrière */}
+          {!saved && <button type="button" className="btn ghost" onClick={onClose}>Annuler</button>}
           {saved ? (
             <button type="button" className="btn primary" onClick={() => onSaved(saved)}>Fermer</button>
           ) : (

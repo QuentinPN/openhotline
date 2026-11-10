@@ -1,7 +1,7 @@
 import { Maximize2, Minimize2, Star } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Agent, Call } from '../lib/api';
-import { formatClock, formatNumber } from '../lib/format';
+import { formatClock, formatNumber, pluralize } from '../lib/format';
 
 /** Écran de supervision en direct : appelants en attente, conversations en cours, état de l'équipe. */
 export function Supervision({ liveCalls, agents }: { liveCalls: Call[]; agents: Agent[] }) {
@@ -49,7 +49,7 @@ export function Supervision({ liveCalls, agents }: { liveCalls: Call[]; agents: 
       <div className="sup-counters">
         <div className={waiting.length ? 'alert' : ''}><strong>{waiting.length}</strong><span>en attente</span></div>
         <div><strong>{count.talking}</strong><span>en ligne</span></div>
-        <div className="good"><strong>{count.free}</strong><span>disponibles</span></div>
+        <div className="good"><strong>{count.free}</strong><span>{pluralize(count.free, 'disponible')}</span></div>
         <div><strong>{count.pause}</strong><span>en pause</span></div>
         <div><strong>{count.off}</strong><span>hors ligne</span></div>
       </div>

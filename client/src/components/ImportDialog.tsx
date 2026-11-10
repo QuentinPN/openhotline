@@ -1,6 +1,7 @@
-import { Download, Upload, X } from 'lucide-react';
+import { Download, FileUp, Upload, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { apiUpload } from '../lib/api';
+import { useEscape } from '../lib/useEscape';
 
 type Result = {
   rows: number;
@@ -41,6 +42,11 @@ function Summary({ r, simulated }: { r: Result; simulated: boolean }) {
   );
 }
 
+/** Bouton d'ouverture de l'import (listes Contacts et Sociétés). Le fichier attendu est un CSV exporté d'Excel. */
+export function ImportButton({ onClick }: { onClick: () => void }) {
+  return <button className="btn" onClick={onClick}><FileUp size={16} /> Importer (CSV)</button>;
+}
+
 /** Import Excel/CSV des sociétés et contacts : aperçu (simulation), puis import réel. */
 export function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [file, setFile] = useState<File | null>(null);
@@ -49,6 +55,7 @@ export function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  useEscape(onClose);
 
   const run = async (f: File, dryRun: boolean) => {
     setBusy(true);

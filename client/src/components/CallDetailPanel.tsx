@@ -4,6 +4,7 @@ import { api, apiObjectUrl, type Call, type CallDetail, type Me } from '../lib/a
 import { callContactLabel } from '../lib/callerLabel';
 import { canFollowUp } from '../lib/followUp';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
+import { useEscape } from '../lib/useEscape';
 import { CallIcon, callSummary, transferNote } from './CallHistory';
 import { CategoryPicker } from './CategoryPicker';
 
@@ -21,13 +22,16 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
   const [call, setCall] = useState<CallDetail | null>(null);
   const [note, setNote] = useState('');
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState(false);
+  useEscape(onClose);
 
   // Message vocal : chargé avec le jeton (une balise <audio> ne peut pas l'envoyer)
   useEffect(() => {
     setAudioUrl(null);
+    setAudioError(false);
     if (!call?.voicemail_sec || call.id !== id) return;
     let url: string | null = null;
-    apiObjectUrl(`/calls/${id}/voicemail`).then((u) => setAudioUrl((url = u))).catch(() => {});
+    apiObjectUrl(`/calls/${id}/voicemail`).then((u) => setAudioUrl((url = u))).catch(() => setAudioError(true));
     return () => {
       if (url) URL.revokeObjectURL(url);
     };
@@ -86,7 +90,13 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
           {call.voicemail_sec && (
             <div className="voicemail">
               <strong>Message vocal · {formatDuration(call.voicemail_sec)}</strong>
-              {audioUrl ? <audio src={audioUrl} controls /> : <span className="muted small">Chargement…</span>}
+              {audioUrl ? (
+                <audio src={audioUrl} controls />
+              ) : audioError ? (
+                <span className="error small">Message vocal indisponible : fichier introuvable sur le serveur.</span>
+              ) : (
+                <span className="muted small">Chargement…</span>
+              )}
             </div>
           )}
 
@@ -94,7 +104,7 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
             {call.number && (
               <button className="btn primary" onClick={() => onCallBack(call)}><Phone size={16} /> Rappeler</button>
             )}
-            {canFollowUp(call) && !call.callback_at && call.assigned_to !== me.id && (
+            {canFollowUp(call) && call.number && !call.callback_at && call.assigned_to !== me.id && (
               <button
                 className="btn"
                 onClick={() =>

@@ -1,8 +1,9 @@
-import { Building2, CornerDownRight, FileUp, Mail, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
+import { Building2, CornerDownRight, Mail, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Company } from '../lib/api';
 import { formatNumber, plural, splitList } from '../lib/format';
-import { ImportDialog } from './ImportDialog';
+import { useEscape } from '../lib/useEscape';
+import { ImportButton, ImportDialog } from './ImportDialog';
 
 /** Liste déroulante des sociétés, filiales rangées sous leur société mère. */
 export function CompanySelect({
@@ -49,6 +50,7 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
     priority: initial.priority ?? false,
   });
   const [error, setError] = useState('');
+  useEscape(onClose);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,13 +137,13 @@ export function Companies({ version, isAdmin, onShowContacts }: { version: numbe
       <div className="grow">
         <div className="title">
           {c.name}
-          {!child && c.children_count > 0 && <span className="tag">{c.children_count} filiale{c.children_count > 1 ? 's' : ''}</span>}
+          {!child && c.children_count > 0 && <span className="tag">{plural(c.children_count, 'filiale')}</span>}
           {(c.priority || c.parent_priority) && <span className="tag prio"><Star size={11} /> prioritaire</span>}
         </div>
         <div className="sub">
           <button className="link" onClick={() => onShowContacts(c.id)}>{c.contacts_count ? plural(c.contacts_count, 'contact') : 'Aucun contact'}</button>
           {c.phones.map((p) => <span key={p}>{formatNumber(p)}</span>)}
-          {c.report_emails.length > 0 && <span title={c.report_emails.join(', ')}><Mail size={12} /> rapport : {c.report_emails.length} destinataire{c.report_emails.length > 1 ? 's' : ''}</span>}
+          {c.report_emails.length > 0 && <span title={c.report_emails.join(', ')}><Mail size={12} /> rapport : {plural(c.report_emails.length, 'destinataire')}</span>}
         </div>
       </div>
       <div className="row-actions">
@@ -161,7 +163,7 @@ export function Companies({ version, isAdmin, onShowContacts }: { version: numbe
         <p className="muted small grow">
           Rangez chaque société sous sa société mère : les appels de ses filiales figurent dans son rapport mensuel.
         </p>
-        {isAdmin && <button className="btn" onClick={() => setImporting(true)}><FileUp size={16} /> Importer (Excel)</button>}
+        {isAdmin && <ImportButton onClick={() => setImporting(true)} />}
         <button className="btn primary" onClick={() => setDraft({})}><Plus size={16} /> Nouvelle société</button>
       </div>
       {parents.length > 0 && (

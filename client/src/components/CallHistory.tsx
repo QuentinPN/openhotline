@@ -152,6 +152,8 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
                 {callContactLabel(c) && <>{formatNumber(c.number)} · </>}
                 {callSummary(c)}
                 {c.category && <span className="tag">{c.category}</span>}
+                {/* Sur mobile, la colonne de date est masquée faute de place : l'heure passe ici */}
+                <span className="only-mobile">{formatDate(c.started_at)}</span>
               </div>
             </div>
             {c.notes_count > 0 && (
@@ -161,7 +163,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
             )}
             <span className="muted small nowrap">{formatDate(c.started_at)}</span>
             <div className="row-actions" onClick={(e) => e.stopPropagation()}>
-              {canFollowUp(c) && !c.callback_at && !c.assigned_to && (
+              {canFollowUp(c) && c.number && !c.callback_at && !c.assigned_to && (
                 <button className="icon-btn" title="Je m'en occupe" onClick={() => api(`/calls/${c.id}/assign`, { body: { assign: true } }).catch((e) => alert((e as Error).message))}>
                   <Hand size={18} />
                 </button>

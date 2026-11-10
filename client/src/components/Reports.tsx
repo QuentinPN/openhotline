@@ -1,7 +1,7 @@
 import { ArrowLeft, Download, Mail, Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, apiObjectUrl, type Me, type Report, type ReportsOverview } from '../lib/api';
-import { formatDate, formatDuration, formatNumber, plural } from '../lib/format';
+import { formatDate, formatDuration, formatNumber, plural, pluralize } from '../lib/format';
 
 /** Rapports mensuels par société mère : vue d'ensemble du mois, puis rapport détaillé imprimable. */
 export function Reports({ me }: { me: Me }) {
@@ -105,7 +105,7 @@ export function Reports({ me }: { me: Me }) {
             </div>
 
             <div className="kpis">
-              <div className="kpi"><span>Appels reçus</span><strong>{t.inbound}</strong><small>{plural(t.outbound, 'appel')} passé{t.outbound > 1 ? 's' : ''}</small></div>
+              <div className="kpi"><span>Appels reçus</span><strong>{t.inbound}</strong><small>{plural(t.outbound, 'appel')} {pluralize(t.outbound, 'passé')}</small></div>
               <div className="kpi"><span>Décrochés</span><strong>{t.answered}</strong><small>attente moyenne {formatDuration(t.avg_wait)}</small></div>
               <div className="kpi"><span>Manqués</span><strong>{t.missed}</strong><small>dont {plural(t.voicemails, 'message')} {t.voicemails > 1 ? 'vocaux' : 'vocal'}</small></div>
               <div className="kpi"><span>Temps passé</span><strong>{formatDuration(t.talk_sec)}</strong><small>au téléphone</small></div>
@@ -190,8 +190,8 @@ export function Reports({ me }: { me: Me }) {
               <div className="grow">
                 <div className="title">{g.name}</div>
                 <div className="sub">
-                  <span>{g.children_count} filiale{g.children_count > 1 ? 's' : ''}</span>
-                  <span>{plural(g.inbound, 'appel')} reçu{g.inbound > 1 ? 's' : ''} · {g.answered} décroché{g.answered > 1 ? 's' : ''} · {g.missed} manqué{g.missed > 1 ? 's' : ''}</span>
+                  <span>{plural(g.children_count, 'filiale')}</span>
+                  <span>{plural(g.inbound, 'appel')} {pluralize(g.inbound, 'reçu')} · {plural(g.answered, 'décroché')} · {plural(g.missed, 'manqué')}</span>
                 </div>
               </div>
               <span className="small muted nowrap">
@@ -201,7 +201,6 @@ export function Reports({ me }: { me: Me }) {
           ))}
         </ul>
       ))}
-      <p className="muted small">Mois affiché : {overview?.label}</p>
     </div>
   );
 }
