@@ -6,6 +6,9 @@ import { confirmDialog, notifyError } from '../lib/dialogs';
 import { ImportButton, ImportDialog } from './ImportDialog';
 import { LoadError } from './LoadError';
 import { Modal } from './Modal';
+import { PhoneListInput } from './PhoneListInput';
+
+const NEW_COMPANY = 'nouvelle';
 
 /** Liste déroulante des sociétés, filiales rangées sous leur société mère. */
 export function CompanySelect({
@@ -15,6 +18,7 @@ export function CompanySelect({
   onlyParents = false,
   exclude,
   emptyLabel = 'Aucune',
+  onCreate,
 }: {
   companies: Company[];
   value: number | null;
@@ -22,10 +26,16 @@ export function CompanySelect({
   onlyParents?: boolean;
   exclude?: number;
   emptyLabel?: string;
+  /** Fourni : dernière option « Nouvelle société… » (création sans quitter le formulaire) */
+  onCreate?: () => void;
 }) {
   const parents = companies.filter((c) => !c.parent_id && c.id !== exclude);
   return (
-    <select className="select" value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+    <select
+      className="select"
+      value={value ?? ''}
+      onChange={(e) => (e.target.value === NEW_COMPANY ? onCreate?.() : onChange(e.target.value ? Number(e.target.value) : null))}
+    >
       <option value="">{emptyLabel}</option>
       {parents.map((p) => {
         const children = onlyParents ? [] : companies.filter((c) => c.parent_id === p.id);
@@ -38,6 +48,7 @@ export function CompanySelect({
           <option key={p.id} value={p.id}>{p.name}</option>
         );
       })}
+      {onCreate && <option value={NEW_COMPANY}>+ Nouvelle société…</option>}
     </select>
   );
 }
@@ -46,7 +57,7 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
   const [form, setForm] = useState({
     name: initial.name ?? '',
     parent_id: initial.parent_id ?? null,
-    phones: (initial.phones ?? []).map(formatNumber).join('\n'),
+    phones: (initial.phones ?? []).map(formatNumber),
     report_emails: (initial.report_emails ?? []).join('\n'),
     notes: initial.notes ?? '',
     priority: initial.priority ?? false,
@@ -55,7 +66,7 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const body = { ...form, phones: splitList(form.phones), report_emails: splitList(form.report_emails) };
+    const body = { ...form, phones: splitList(form.phones.join('\n')), report_emails: splitList(form.report_emails) };
     try {
       if (initial.id) await api(`/companies/${initial.id}`, { method: 'PUT', body });
       else await api('/companies', { body });
@@ -79,10 +90,11 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
           emptyLabel="Aucune (c'est une société mère ou indépendante)"
         />
       </label>
-      <label>
-        Standard / numéros de la société <span className="muted small">(un par ligne, facultatif)</span>
-        <textarea rows={2} value={form.phones} onChange={(e) => setForm({ ...form, phones: e.target.value })} />
-      </label>
+      <PhoneListInput
+        label={<>Standard / numéros de la société <span className="muted small">(facultatif)</span></>}
+        values={form.phones}
+        onChange={(phones) => setForm({ ...form, phones })}
+      />
       {!form.parent_id && (
         <label>
           Destinataires du rapport mensuel <span className="muted small">(e-mails, un par ligne)</span>
@@ -93,7 +105,7 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
         <input type="checkbox" checked={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.checked })} />
         Client prioritaire {!form.parent_id && <span className="muted small">(s'applique aussi à ses filiales)</span>}
       </label>
-      <p className="muted small" style={{ margin: 0 }}>
+      <p className="muted small flush">
         Ses appels passent devant les autres dans la file d'attente, avec une sonnerie et une mention « Client prioritaire ».
       </p>
       <label>Notes<textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
@@ -152,7 +164,7 @@ export function Companies({ version, isAdmin, onShowContacts }: { version: numbe
       </div>
       <div className="row-actions">
         {!child && (
-          <button className="icon-btn" title="Ajouter une filiale" onClick={() => setDraft({ parent_id: c.id })}><Plus size={18} /></button>
+          <button className="btn ghost small-btn" onClick={() => setDraft({ parent_id: c.id })}><Plus size={14} /> Filiale</button>
         )}
         <button className="icon-btn" title="Modifier" onClick={() => setDraft(c)}><Pencil size={18} /></button>
         <button className="icon-btn" title="Supprimer" onClick={() => remove(c)}><Trash2 size={18} /></button>

@@ -232,7 +232,7 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
           <div className="row wrap">
             <button className="btn" onClick={() => addDates(frenchHolidays(year))}><CalendarPlus size={16} /> Fériés {year}</button>
             <button className="btn" onClick={() => addDates(frenchHolidays(year + 1))}><CalendarPlus size={16} /> Fériés {year + 1}</button>
-            <input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} aria-label="Ajouter une date" style={{ width: 'auto' }} />
+            <input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} aria-label="Ajouter une date" className="auto-width" />
             <button className="btn" disabled={!newDate} onClick={() => { addDates([newDate]); setNewDate(''); }}>Ajouter</button>
           </div>
           {upcoming.length === 0 ? (
@@ -372,7 +372,7 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
               setNewCategory('');
             }}
           >
-            <input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="Nouveau motif" maxLength={40} style={{ width: 'auto', flex: 1 }} />
+            <input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="Nouveau motif" maxLength={40} className="grow" />
             <button className="btn" disabled={!newCategory.trim()}><Plus size={16} /> Ajouter</button>
           </form>
         </Section>

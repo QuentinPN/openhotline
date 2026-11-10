@@ -59,7 +59,7 @@ function StackedColumns({ points, labelEvery = 1 }: { points: Point[]; labelEver
         </div>
         <div className="viz-cols">
           {points.map((p, i) => (
-            <div key={i} className={`viz-col ${hover === i ? 'hover' : ''}`} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${p.title} : ${p.answered} décrochés, ${p.missed} manqués`}>
+            <div key={i} className={`viz-col ${hover === i ? 'hover' : ''}`} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onClick={() => setHover(i)} tabIndex={0} aria-label={`${p.title} : ${p.answered} décrochés, ${p.missed} manqués`}>
               <div className="viz-stack" style={{ height: `${((p.answered + p.missed) / top) * 100}%` }}>
                 {p.missed > 0 && <div className="seg s2" style={{ flexGrow: p.missed }} />}
                 {p.answered > 0 && <div className="seg s1" style={{ flexGrow: p.answered }} />}
@@ -153,7 +153,7 @@ export function Dashboard() {
         !error && <p className="muted">Chargement…</p>
       ) : (
         <>
-          <div className="kpis">
+          <div className="kpis kpis-3">
             <div className="kpi"><span>Appels reçus</span><strong>{k.inbound}</strong><small>{plural(k.outbound, 'appel')} {pluralize(k.outbound, 'passé')}</small></div>
             <div className="kpi"><span>Taux de décroché</span><strong>{pct(k.answered, k.inbound - k.after_hours)} %</strong><small>{k.answered} décrochés pendant les horaires</small></div>
             <div className="kpi"><span>Attente moyenne</span><strong>{formatDuration(k.avg_wait)}</strong><small>avant décroché</small></div>

@@ -6,7 +6,7 @@ import { notifyError } from '../lib/dialogs';
 import { canFollowUp } from '../lib/followUp';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
 import { useEscape } from '../lib/useEscape';
-import { CallIcon, callSummary, transferNote } from './CallHistory';
+import { CallIcon, callSummary } from './CallHistory';
 import { CategoryPicker } from './CategoryPicker';
 import { LoadError } from './LoadError';
 
@@ -91,7 +91,6 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
             <dt>Date</dt><dd>{formatDate(call.started_at)}</dd>
             <dt>Type</dt><dd>{call.direction === 'inbound' ? 'Entrant' : 'Sortant'}{call.after_hours && ' · hors horaires'}</dd>
             <dt>Résultat</dt><dd>{callSummary(call)}</dd>
-            <dt>{call.direction === 'inbound' ? 'Décroché par' : 'Appelé par'}</dt><dd>{call.agent_name ?? '–'}{transferNote(call)}</dd>
             <dt>Attente</dt><dd>{formatDuration(call.wait_sec)}</dd>
             <dt>Durée</dt><dd>{formatDuration(call.duration_sec)}</dd>
             {call.status === 'missed' && (

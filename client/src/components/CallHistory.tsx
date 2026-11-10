@@ -25,6 +25,16 @@ const HISTORY_FILTERS = [
   { id: 'outbound', label: 'Sortants' },
 ] as const;
 
+const EMPTY: Record<Filter, string> = {
+  all: 'Aucun appel.',
+  callback: 'Aucun appel à rappeler.',
+  mine: "Vous n'avez aucun rappel en cours.",
+  voicemail: 'Aucun message vocal.',
+  missed: 'Aucun appel manqué.',
+  inbound: 'Aucun appel entrant.',
+  outbound: 'Aucun appel sortant.',
+};
+
 type Props = {
   lastCallEvent: Call | null;
   stats: Stats | null;
@@ -201,7 +211,9 @@ export function CallHistory({ lastCallEvent, stats, filter, onFilter, selectedId
           </li>
         ))}
       </ul>
-      {!loading && !error && calls.length === 0 && <p className="empty">Aucun appel.</p>}
+      {!loading && !error && calls.length === 0 && (
+        <p className="empty">{q ? `Aucun appel ne correspond à « ${q} ».` : `${EMPTY[filter]}${category ? ` (motif « ${category} »)` : ''}`}</p>
+      )}
       {hasMore && (
         <button className="btn ghost center" disabled={loading} onClick={() => load(calls[calls.length - 1]?.started_at)}>
           Afficher plus

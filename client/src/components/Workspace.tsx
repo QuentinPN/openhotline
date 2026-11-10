@@ -287,6 +287,15 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     { id: 'team', label: 'Équipe', icon: Users },
     { id: 'settings', label: 'Réglages', icon: SettingsIcon },
   ];
+  const phoneTab = { id: 'phone' as View, label: 'Téléphone', icon: Phone, badge: undefined };
+
+  // Titre de l'onglet : page affichée et rappels en attente ; pendant la sonnerie, le titre 📞 a la priorité
+  const pageLabel = [...nav, phoneTab].find((n) => n.id === view)?.label;
+  const toCallBack = stats?.to_callback ?? 0;
+  useEffect(() => {
+    if (incoming) return;
+    document.title = `${toCallBack ? `(${toCallBack}) ` : ''}${pageLabel} – OpenHotline`;
+  }, [pageLabel, toCallBack, incoming]);
 
   return (
     <div className={`app ${view === 'phone' || incoming ? 'show-phone' : ''}`}>
@@ -447,7 +456,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
       </section>
 
       <nav className="tabbar">
-        {[...nav, { id: 'phone' as View, label: 'Téléphone', icon: Phone, badge: undefined }].map((n) => (
+        {[...nav, phoneTab].map((n) => (
           <button key={n.id} className={view === n.id ? 'active' : ''} onClick={(e) => openNav(n.id, e)}>
             <n.icon size={20} />
             <span>{n.label}</span>

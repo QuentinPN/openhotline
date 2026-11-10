@@ -1,4 +1,4 @@
-import { ArrowLeft, Download, Mail, Printer } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Download, Mail, Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, apiObjectUrl, type Me, type Report, type ReportsOverview } from '../lib/api';
 import { activable } from '../lib/a11y';
@@ -65,13 +65,20 @@ export function Reports({ me }: { me: Me }) {
   const monthPicker = (
     <label className="inline no-print">
       Mois
-      <input type="month" value={month ?? ''} onChange={(e) => e.target.value && setMonth(e.target.value)} style={{ width: 'auto' }} />
+      <input type="month" value={month ?? ''} onChange={(e) => e.target.value && setMonth(e.target.value)} className="auto-width" />
     </label>
   );
 
   // ------------------------------------------------------------------ rapport d'une société mère
   if (groupId) {
     const t = report?.totals;
+    const sendBlocked = !report
+      ? ''
+      : !overview?.smtp
+        ? "l'envoi d'e-mails n'est pas configuré sur le serveur"
+        : report.group.report_emails.length === 0
+          ? 'aucun destinataire dans la fiche de la société mère (Contacts > Sociétés)'
+          : '';
     return (
       <div className="stack report">
         <div className="row wrap no-print">
@@ -96,12 +103,7 @@ export function Reports({ me }: { me: Me }) {
               <button className="btn" onClick={() => window.print()}><Printer size={16} /> Imprimer / PDF</button>
               <button className="btn" onClick={downloadCsv}><Download size={16} /> Excel (CSV)</button>
               {me.is_admin && (
-                <button
-                  className="btn"
-                  onClick={send}
-                  disabled={!overview?.smtp || report.group.report_emails.length === 0}
-                  title={!overview?.smtp ? "L'envoi d'e-mails n'est pas configuré sur le serveur" : report.group.report_emails.length === 0 ? 'Aucun destinataire dans la fiche de la société' : ''}
-                >
+                <button className="btn" onClick={send} disabled={!!sendBlocked} title={sendBlocked}>
                   <Mail size={16} /> Envoyer par e-mail
                 </button>
               )}
@@ -111,6 +113,8 @@ export function Reports({ me }: { me: Me }) {
               </label>
               {status && <span className="small ok-text">{status}</span>}
             </div>
+            {/* La raison est écrite, pas seulement en infobulle */}
+            {me.is_admin && sendBlocked && <p className="muted small flush no-print">Envoi par e-mail impossible : {sendBlocked}.</p>}
 
             <div className="kpis">
               <div className="kpi"><span>Appels reçus</span><strong>{t.inbound}</strong><small>{plural(t.outbound, 'appel')} {pluralize(t.outbound, 'passé')}</small></div>
@@ -205,6 +209,7 @@ export function Reports({ me }: { me: Me }) {
               <span className="small muted nowrap">
                 {g.sent_at ? `Envoyé ${formatDate(g.sent_at)}` : g.report_emails.length ? 'Pas encore envoyé' : 'Aucun destinataire'}
               </span>
+              <ChevronRight size={18} className="muted" aria-hidden />
             </li>
           ))}
         </ul>

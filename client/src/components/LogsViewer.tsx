@@ -76,7 +76,7 @@ export function LogsViewer() {
             {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
           </select>
           {file === 'clients' && (
-            <input className="select" value={agent} onChange={(e) => setAgent(e.target.value.trim())} placeholder="Agent (identifiant)" style={{ width: 150 }} />
+            <input value={agent} onChange={(e) => setAgent(e.target.value.trim())} placeholder="Agent (identifiant)" aria-label="Agent" className="select agent-filter" />
           )}
           <label className="search">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher (numéro, agent, linkedid…)" />
