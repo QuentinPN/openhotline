@@ -16,14 +16,16 @@ export async function migrate() {
  * Alias utilisables dans un WHERE : c (appel), ct (contact), co (société), par (société mère).
  */
 export const CALL_SELECT = `
-  SELECT c.*, a.display_name AS agent_name, cb.display_name AS callback_name, asg.display_name AS assigned_name,
+  SELECT c.*, a.display_name AS agent_name, la.display_name AS last_agent_name, cb.display_name AS callback_name, asg.display_name AS assigned_name,
          ct.id AS contact_id, ct.name AS contact_name,
          co.id AS company_id, co.name AS contact_company, par.id AS parent_id, par.name AS parent_name,
          COALESCE(par.id, co.id) AS group_id,
          COALESCE(co.priority OR par.priority, false) AS priority,
+         (SELECT count(*)::int FROM contacts m WHERE c.number = ANY(m.phones)) AS contact_matches,
          (SELECT count(*)::int FROM call_notes n WHERE n.call_id = c.id) AS notes_count
   FROM calls c
   LEFT JOIN agents a  ON a.id = c.agent_id
+  LEFT JOIN agents la ON la.id = c.last_agent_id
   LEFT JOIN agents cb ON cb.id = c.callback_by
   LEFT JOIN agents asg ON asg.id = c.assigned_to
   LEFT JOIN LATERAL (

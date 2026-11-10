@@ -1,3 +1,4 @@
+import { canFollowUp } from './followUp';
 import { android } from './native';
 
 const BASE =import.meta.env?.VITE_API_URL ?? 'http://localhost:3000';
@@ -17,6 +18,10 @@ export type Call = {
   number: string | null;
   agent_id: number | null;
   agent_name: string | null;
+  last_agent_id: number | null;
+  last_agent_name: string | null;
+  /** Nombre de contacts ayant ce numéro (0, 1, 2…) */
+  contact_matches: number;
   status: 'ringing' | 'answered' | 'missed' | 'failed';
   started_at: string;
   answered_at: string | null;
@@ -53,10 +58,13 @@ export type Contact = {
   phones: string[];
   email: string | null;
   notes: string | null;
+  /** Autres contacts ayant un même numéro (réponse de création/modification) */
+  conflicts?: Contact[];
 };
 export type Lookup = {
   number: string;
-  contact: Contact | null;
+  /** Tous les contacts ayant ce numéro (plusieurs possibles) */
+  contacts: Contact[];
   /** Société dont c'est le standard (quand le numéro n'est pas celui d'un contact) */
   company: { id: number; name: string; parent_name: string | null; priority: boolean } | null;
   lastCall: { started_at: string; status: Call['status']; agent_name: string | null; last_note: string | null } | null;
@@ -261,7 +269,8 @@ export type Report = {
  * Renvoie false si l'utilisateur renonce.
  */
 export async function takeCallback(call: Call, myId: number): Promise<boolean> {
-  if (call.status !== 'missed' || call.callback_at || call.assigned_to === myId) return true;
+  // Seuls les appels entrants manqués et terminés se prennent en charge (même règle que le serveur)
+  if (!canFollowUp(call) || call.callback_at || call.assigned_to === myId) return true;
   try {
     await api(`/calls/${call.id}/assign`, { body: { assign: true } });
     return true;

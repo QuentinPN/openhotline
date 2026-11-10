@@ -113,3 +113,8 @@ ALTER TABLE agents ADD COLUMN IF NOT EXISTS presence TEXT NOT NULL DEFAULT 'avai
 -- B39 : la reprise des sociétés en texte libre ci-dessus ne doit s'appliquer qu'une fois.
 -- Une fois les contacts rattachés, on vide l'ancien texte : une société supprimée n'est plus recréée au démarrage.
 UPDATE contacts SET company = NULL WHERE company_id IS NOT NULL AND company IS NOT NULL;
+
+-- B37 : agent qui tient l'appel à la fin (après transfert) ; agent_id reste le premier à avoir décroché
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS last_agent_id INT REFERENCES agents(id) ON DELETE SET NULL;
+-- Rattrapage limité aux appels décrochés : un sortant non décroché garde last_agent_id NULL et n'est pas réécrit à chaque démarrage
+UPDATE calls SET last_agent_id = agent_id WHERE last_agent_id IS NULL AND agent_id IS NOT NULL AND answered_at IS NOT NULL;

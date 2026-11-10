@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
 import type { CallTracker } from '../callTracker.js';
 import { CALL_SELECT, getCall, pool } from '../db.js';
+import { FOLLOW_UP_ERROR, FOLLOW_UP_SQL } from '../followUp.js';
 import { parseId } from '../ids.js';
 import { realtime } from '../realtime.js';
 import { getSettings } from '../settings.js';
@@ -16,6 +17,12 @@ type ListQuery = {
   limit?: string;
   before?: string;
 };
+
+/** Distingue « appel non éligible » d'un conflit de prise en charge après un UPDATE sans effet. */
+async function isFollowUpEligible(id: number) {
+  const { rows } = await pool.query(`SELECT 1 FROM calls WHERE id = $1 AND ${FOLLOW_UP_SQL}`, [id]);
+  return !!rows[0];
+}
 
 export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: CallTracker }) {
   app.addHook('preHandler', app.auth);
@@ -217,11 +224,12 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
     const unassign = req.body?.assign === false;
     const { rows } = await pool.query(
       `UPDATE calls SET assigned_to = CASE WHEN $4 THEN NULL ELSE $2::int END, assigned_at = CASE WHEN $4 THEN NULL ELSE now() END
-       WHERE id = $1 AND (assigned_to IS NULL OR assigned_to = $2 OR $3) RETURNING id`,
+       WHERE id = $1 AND ${FOLLOW_UP_SQL} AND (assigned_to IS NULL OR assigned_to = $2 OR $3) RETURNING id`,
       [id, req.user.id, !!req.body?.force, unassign],
     );
     if (!rows[0]) {
       const call = await getCall(id);
+      if (!(await isFollowUpEligible(id))) return reply.code(409).send({ error: FOLLOW_UP_ERROR });
       return reply.code(409).send({ error: `${call?.assigned_name ?? 'Un collègue'} s'en occupe déjà`, assigned_name: call?.assigned_name });
     }
     const call = await getCall(id);
@@ -245,14 +253,17 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
   /** Appel manqué : « c'est rappelé » (done=true, défaut) ou annulation (done=false) ; idempotent. */
   app.post<{ Params: { id: string }; Body: { done?: boolean } | undefined }>('/calls/:id/callback', async (req, reply) => {
     const done = req.body?.done !== false;
-    await pool.query(
+    const { rows } = await pool.query(
       `UPDATE calls SET callback_by = CASE WHEN $3::boolean THEN COALESCE(callback_by, $2::int) END,
                         callback_at = CASE WHEN $3::boolean THEN COALESCE(callback_at, now()) END
-       WHERE id = $1`,
+       WHERE id = $1 AND ${FOLLOW_UP_SQL} RETURNING id`,
       [req.params.id, req.user.id, done],
     );
+    if (!rows[0]) {
+      if (!(await getCall(Number(req.params.id)))) return reply.code(404).send({ error: 'Appel introuvable' });
+      return reply.code(409).send({ error: FOLLOW_UP_ERROR });
+    }
     const call = await getCall(Number(req.params.id));
-    if (!call) return reply.code(404).send({ error: 'Appel introuvable' });
     realtime.broadcast('call', call);
     return call;
   });

@@ -109,7 +109,8 @@ setLogLevel((await getSettings()).logLevel);
 await realtime.loadPresence();
 realtime.startHeartbeat();
 
-// Premier démarrage : création du compte administrateur
+// Premier démarrage : création du compte administrateur.
+// Les agents désactivés comptent : leurs identifiants ne sont jamais réutilisés, un admin désactivé se réactive depuis l'équipe.
 const { rows } = await pool.query('SELECT count(*)::int AS n FROM agents');
 if (rows[0].n === 0) {
   await pool.query(

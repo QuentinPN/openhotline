@@ -13,6 +13,7 @@ const log = moduleLog('calls');
 type LiveCall = {
   id: number;
   direction: 'inbound' | 'outbound';
+  /** Agent qui tient l'appel en ce moment (celui qui a décroché, puis le destinataire d'un transfert) */
   agentId: number | null;
   answered: boolean;
   /** L'appelant écoute l'annonce / laisse un message : plus personne ne sonne */
@@ -88,6 +89,21 @@ export class CallTracker {
     // Appel sortant : l'agent est occupé dès qu'il compose, avant même le décroché
     for (const c of this.live.values()) if ((c.answered || c.direction === 'outbound') && c.agentId) set.add(c.agentId);
     return set;
+  }
+
+  /**
+   * Transfert : `username` (agent) devient le détenteur de l'appel (last_agent_id) ; agent_id reste le premier à avoir décroché.
+   * Destinataire inconnu (externe, trunk) ou appel non décroché : ignoré.
+   */
+  private async transferTo(linkedid: string | undefined, username: string | null) {
+    const call = linkedid ? this.live.get(linkedid) : undefined;
+    if (!call || !call.answered) return;
+    const agentId = await this.agentId(username);
+    if (!agentId || agentId === call.agentId) return;
+    await pool.query('UPDATE calls SET last_agent_id = $2 WHERE id = $1', [call.id, agentId]);
+    log.info('Appel transféré', { linkedid, callId: call.id, from: call.agentId, to: agentId });
+    call.agentId = agentId;
+    realtime.broadcast('call', await getCall(call.id));
   }
 
   /** Appels entrants qui attendent un agent (sonnerie ou file d'attente). */
@@ -215,14 +231,14 @@ export class CallTracker {
     this.restoring?.add(e.Linkedid);
     if (e.Uniqueid !== e.Linkedid || this.live.has(e.Linkedid)) return;
     const { rows } = await pool.query(
-      'SELECT id, direction, agent_id, answered_at FROM calls WHERE linkedid = $1 AND ended_at IS NULL',
+      'SELECT id, direction, agent_id, last_agent_id, answered_at FROM calls WHERE linkedid = $1 AND ended_at IS NULL',
       [e.Linkedid],
     );
     const row = rows[0];
     if (!row) return;
     const full = await getCall(row.id);
     this.live.set(e.Linkedid, {
-      id: row.id, direction: row.direction, agentId: row.agent_id, answered: row.answered_at !== null,
+      id: row.id, direction: row.direction, agentId: row.last_agent_id ?? row.agent_id, answered: row.answered_at !== null,
       channel: e.Channel, priority: !!full?.priority, startedAt: Date.now(),
     });
     log.info('Appel en cours retrouvé après redémarrage', { linkedid: e.Linkedid, callId: row.id });
@@ -285,6 +301,11 @@ export class CallTracker {
         // Résultat de la sonnerie sur chaque appareil : ANSWER, NOANSWER, BUSY, CHANUNAVAIL, CANCEL…
         // (diagnostic « ça a sonné chez moi ? » : à rapprocher des journaux de l'appli)
         if (call) log.info(`Sonnerie terminée sur ${e.DestChannel} : ${e.DialStatus}`, { linkedid: e.Linkedid, dest: e.DestChannel, status: e.DialStatus });
+        if (call?.answered && e.DialStatus === 'ANSWER') {
+          // Déjà décroché : un autre agent qui répond sur le même appel en est le nouveau détenteur (transfert)
+          await this.transferTo(e.Linkedid, endpointOf(e.DestChannel));
+          break;
+        }
         if (!call || call.answered || e.DialStatus !== 'ANSWER') break;
         // L'agent est résolu avant de marquer l'appel décroché (pas de fenêtre « répondu sans agent »)
         const agentId = call.direction === 'inbound' ? await this.agentId(endpointOf(e.DestChannel)) : call.agentId;
@@ -294,7 +315,7 @@ export class CallTracker {
         try {
           // COALESCE : un destinataire non résolu (transfert externe…) n'efface pas l'agent déjà connu
           await pool.query(
-            `UPDATE calls SET status = 'answered', answered_at = now(), agent_id = COALESCE($2, agent_id),
+            `UPDATE calls SET status = 'answered', answered_at = now(), agent_id = COALESCE($2, agent_id), last_agent_id = COALESCE($2, agent_id),
                wait_sec = EXTRACT(EPOCH FROM now() - started_at)::int
              WHERE id = $1`,
             [call.id, call.agentId],
@@ -307,6 +328,15 @@ export class CallTracker {
         }
         log.info('Appel décroché', { linkedid: e.Linkedid, callId: call.id, agentId: call.agentId, by: e.DestChannel });
         realtime.broadcast('call', await getCall(call.id));
+        break;
+      }
+      // Transferts (Asterisk 18+) : à l'aveugle vers une extension (= nom d'agent), ou accompagné vers le canal de l'agent consulté
+      case 'BlindTransfer': {
+        if (e.Result === 'Success') await this.transferTo(e.TransfereeLinkedid, e.Extension ?? null);
+        break;
+      }
+      case 'AttendedTransfer': {
+        if (e.Result === 'Success') await this.transferTo(e.TransfereeLinkedid, endpointOf(e.TransferTargetChannel));
         break;
       }
       case 'ContactStatus': {

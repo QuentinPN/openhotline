@@ -26,12 +26,12 @@ Chemins : `server/src/` abrégé `S/`, `client/src/` abrégé `C/`, `mobile/andr
 
 | Code | Machine | Nature | Encodage / emplacement | Couche |
 |---|---|---|---|---|
-| M-CALL | Ligne `calls` en base | Explicite | `calls.status` CHECK {ringing, answered, missed, failed} + `answered_at`, `ended_at`, `after_hours`, `voicemail_sec`, `callback_at`, `assigned_to` (`S/db/schema.sql`) | Serveur/DB |
-| M-LIVE | Appel suivi en mémoire | Implicite | `CallTracker.live: Map<linkedid, LiveCall>` avec `answered`, `inMessage` (`S/callTracker.ts`) | Serveur |
+| M-CALL | Ligne `calls` en base | Explicite | `calls.status` CHECK {ringing, answered, missed, failed} + `answered_at`, `ended_at`, `after_hours`, `voicemail_sec`, `callback_at`, `assigned_to`, `last_agent_id` (détenteur final, B37) (`S/db/schema.sql`) | Serveur/DB |
+| M-LIVE | Appel suivi en mémoire | Implicite | `CallTracker.live: Map<linkedid, LiveCall>` avec `answered`, `inMessage`, `agentId` = détenteur courant (`S/callTracker.ts`) | Serveur |
 | M-AMI | Connexion AMI | Explicite | `connected` + socket (`S/ami.ts`) | Serveur |
 | M-LINE | Surveillance ligne OVH | Explicite | `state.ok` {null,true,false}, `alerted`, `alertTimer` (`S/lineMonitor.ts`) | Serveur |
 | M-PRES | Présence agent (en ligne / pause / après-appel / occupé) | Implicite (3 variables + dérivé) | `sockets`, `presence` (persistée : `agents.presence`), `wrap`/`wrapTimers`, heartbeat (`S/realtime.ts`) + `CallTracker.busyAgents` | Serveur (+ affichage `C/components/Team.tsx`) |
-| M-ACC | Compte agent | Explicite | `agents.active`, `is_admin` (`S/routes/agents.ts`) | Serveur/DB |
+| M-ACC | Compte agent | Explicite | `agents.active`, `is_admin`, `token_version` (`S/routes/agents.ts`) | Serveur/DB |
 | M-TOK | Session, jetons, anti-bruteforce | Implicite | JWT 12 h / jeton appareil 30 j portant `tv` (`agents.token_version`), `Map` de throttle (`S/index.ts`, `S/routes/auth.ts`, `S/config.ts`) | Serveur |
 | M-SET | Réglages « hotline » + messages d'accueil | Explicite | ligne JSONB `settings`, fichiers `closed/unavailable/queue.wav` (`S/settings.ts`, `S/routes/settings.ts`) | Serveur |
 | M-SYNC | Synchro agents vers PJSIP | Implicite | BD -> `pjsip_agents.conf` (écriture atomique, synchro sérialisée) -> mémoire Asterisk (`S/asteriskSync.ts`) | Serveur/Asterisk |
@@ -47,7 +47,7 @@ Chemins : `server/src/` abrégé `S/`, `client/src/` abrégé `C/`, `mobile/andr
 | C-NAT | Pont natif (jeton, claim) | Implicite | `C/lib/native.ts`, `takeClaim()` | Client/natif |
 | A-CFG | Configuration URL serveur Android | Explicite | `Prefs.server` (`A/Prefs.java`, `A/WebBridge.java`) | Android |
 | A-SVC | Service de premier plan | Explicite | `socket`, `connected`, `stopped`, `retryDelay` (`A/CallService.java`) | Android |
-| A-NOTIF | Sonnerie/notification d'appel | Implicite | `ringingLinkedId`, `pendingLinkedId`, `IncomingCallActivity.current`, `MainActivity.inForeground` (`A/CallNotifications.java`) | Android |
+| A-NOTIF | Sonnerie/notification d'appel | Implicite | `ringingLinkedId`, `pendingLinkedId`, `scheduledLinkedId`, `IncomingCallActivity.current`, `MainActivity.inForeground` (`A/CallNotifications.java`) | Android |
 | A-WV | WebView | Implicite | `loadApp` setup/serveur (`A/MainActivity.java`) | Android |
 | D-DESK | Config, fenêtre, tray, autostart | Explicite | `Config.server`, `global_shortcuts` (`desktop/src-tauri/src/lib.rs`) | Desktop |
 
@@ -81,13 +81,13 @@ Couplages clés : `M-LIVE` pilote la disponibilité (`busyAgents`, `waiting()`),
 
 ### 3.1 M-CALL : ligne `calls` en base
 
-**États.** `ringing`, `answered`, `missed`, `failed` (`calls.status`, CHECK). Champs orthogonaux : `answered_at`, `ended_at`, `duration_sec`, `after_hours` (aussi `afterHours` Set mémoire si l'appel n'existe pas encore), `voicemail_sec` (`checkVoicemail`, 1,5 s après Hangup, puis nouvelles tentatives à 5 s et 20 s si le fichier est absent ou vide), `callback_at/by`, `assigned_to`.
+**États.** `ringing`, `answered`, `missed`, `failed` (`calls.status`, CHECK). Champs orthogonaux : `answered_at`, `ended_at`, `duration_sec`, `after_hours` (aussi `afterHours` Set mémoire si l'appel n'existe pas encore), `voicemail_sec` (`checkVoicemail`, 1,5 s après Hangup, puis nouvelles tentatives à 5 s et 20 s si le fichier est absent ou vide), `callback_at/by`, `assigned_to`, `agent_id` (premier agent qui décroche) et `last_agent_id` (détenteur final après transfert).
 
 **Invariants.**
 - INV-CALL-1 : `ended_at IS NULL` <=> appel en cours <=> présent dans `CallTracker.live`.
 - INV-CALL-2 : `answered_at != NULL` => `status = answered`.
 - INV-CALL-3 : `duration_sec` renseigné ssi `ended_at` ET `answered_at` posés, et > 0 pour un appel répondu. Une seule requête de clôture (`closeRow`) sert la fin d'appel et les appels orphelins d'avant un redémarrage.
-- INV-CALL-4 : `status = missed/failed` => `callback_at` / `assigned_to` n'ont de sens que pour `missed` (non vérifié par l'API : décision produit, B34). Un identifiant d'appel non numérique ou inexistant renvoie 404 (`callRoutes`, `getCall`).
+- INV-CALL-4 : `callback_at` / `assigned_to` ne sont posés que sur un appel entrant `missed` terminé. Appliqué (B34, décision produit n°2) : la condition unique `FOLLOW_UP_SQL` (`S/followUp.ts`) figure dans le WHERE des UPDATE de `POST /calls/:id/assign` et `/callback` (atomique) ; sinon 409 (`FOLLOW_UP_ERROR`). Catégorie et notes restent acceptées sur tout appel. Un identifiant d'appel non numérique ou inexistant renvoie 404 (`callRoutes`, `getCall`).
 - INV-CALL-5 : `callback_at` ne change que sur action explicite (idempotente). Appliqué (issue #4) : `POST /calls/:id/callback` prend `{done}` (défaut `true`) ; `done=true` conserve `callback_at`/`callback_by` déjà posés, `done=false` les efface (`routes/calls.ts`).
 
 | De | Déclencheur | Vers | Code |
@@ -101,15 +101,17 @@ Couplages clés : `M-LIVE` pilote la disponibilité (`busyAgents`, `waiting()`),
 | tout (non terminé) | démarrage API | **rien** : `migrate()` ne clôt plus les lignes ouvertes (elles sont réconciliées avec Asterisk à la connexion AMI) | `S/db.ts` : `migrate()` |
 | tout (ligne ouverte) | AMI `connected` -> `CoreShowChannels` : canal de l'appelant retrouvé | réintégrée dans `live` (reste ouverte, agent occupé si répondue) | `callTracker.ts` : `restoreChannel()` |
 | tout (ligne ouverte) | `CoreShowChannelsComplete` : canal disparu | clôturée comme un Hangup (statut, `ended_at`, `duration_sec` calculée) | `callTracker.ts` : `closeOrphans()` -> `closeRow()` |
-| `missed` (et tout autre) | rappel / assignation / catégorie / notes | statut inchangé (champs orthogonaux) | `S/routes/calls.ts` |
+| `missed` entrant terminé | rappel / assignation (`FOLLOW_UP_SQL` dans le WHERE) | statut inchangé (champs orthogonaux) ; autre appel : 409 | `S/routes/calls.ts`, `S/followUp.ts` |
+| tout | catégorie / notes | statut inchangé (aucune restriction) | `S/routes/calls.ts` |
+| `answered` | DialEnd ANSWER d'un second agent, `BlindTransfer` (`Extension`) ou `AttendedTransfer` (`TransferTargetChannel`) réussis | `last_agent_id` = destinataire (résolu en agent) ; `agent_id` inchangé ; une seule ligne par appel ; destinataire externe/inconnu ignoré | `callTracker.ts` : `transferTo()` |
 
 **Transitions/états invalides atteignables.**
 - `answered` + `answered_at = now` + `duration_sec = 0` : DialEnd et Hangup réordonnés (B06, **corrigé** : file d'événements).
 - Ligne `ringing` sans `ended_at` indéfiniment : événements ignorés pendant l'INSERT, ou perte AMI (B05, B06, **corrigés** : événements en file, `reconcile()` à la reconnexion AMI ; reste possible si l'AMI ne se reconnecte pas, section 7.2).
 - `ringing` côté DB alors que l'appel est répondu en mémoire, puis `missed` au Hangup : erreur DB dans DialEnd (B20, **corrigé** : si l'UPDATE échoue, `answered` et `agentId` sont restaurés ; au Hangup, `finalize()` ne retire l'entrée de `live` qu'après la clôture en base, donc un échec laisse l'appel suivi, repris à la reconnexion AMI).
 - Appel `answered` à `duration_sec NULL` après redémarrage de l'API (B10, **corrigé** tant que l'AMI se reconnecte ; sans reconnexion AMI les lignes restent ouvertes, section 7.2).
-- `agent_id` NULL sur appel répondu si `endpointOf(DestChannel)` est null (B37, **partiel** : `COALESCE` conserve l'agent déjà connu ; transferts et Uniqueid : décision de conception).
-- `callback_at` effacé par un second POST (B21, **corrigé** : `{done}` idempotent) ; assignation retirée sans `force` (B34, **corrigé** : la désaffectation suit la règle `force` ; restrictions par statut : décision produit).
+- `agent_id` NULL sur appel répondu si `endpointOf(DestChannel)` est null, transfert invisible (B37, **corrigé** : `COALESCE` conserve l'agent connu ; `last_agent_id` suit le détenteur final via `transferTo()`, décision produit n°4 ; `schema.sql` rattrape les appels décrochés existants).
+- `callback_at` effacé par un second POST (B21, **corrigé** : `{done}` idempotent) ; assignation retirée sans `force` et actions de suivi sur tout statut (B34, **corrigé** : la désaffectation suit la règle `force` ; assignation et rappel réservés aux appels entrants manqués terminés, `FOLLOW_UP_SQL`, décision produit n°2).
 
 ### 3.2 M-LIVE : appel suivi en mémoire (`CallTracker.live`)
 
@@ -119,7 +121,7 @@ Couplages clés : `M-LIVE` pilote la disponibilité (`busyAgents`, `waiting()`),
 - INV-LIVE-1 : toute entrée est supprimée par un Hangup, ou par `reconcile()` après reconnexion AMI (uniquement si Asterisk répond « No such channel » ; une erreur de transport ne termine rien). Pas de TTL. Après un redémarrage de l'API, `live` est reconstruit par `CoreShowChannels` (`restoreChannel`).
 - INV-LIVE-2 : `live` ⊆ appels dont `calls.ended_at IS NULL` (cohérence mémoire/base). Appliqué (B20) : `finalize()` clôt la ligne avant `live.delete` ; DialEnd annule son changement mémoire si l'UPDATE échoue.
 - INV-LIVE-3 : `handle()` traite les événements d'un même linkedid dans l'ordre de réception. Garanti (issue #1) : tout événement AMI et tout `reconcile()` passent par la file `enqueue()` (promesse chaînée, une tâche à la fois, tous linkedid confondus) ; une tâche en erreur est journalisée sans bloquer la suivante.
-- INV-LIVE-4 : un agent est occupé ssi une entrée `(answered || outbound) && agentId` existe ou `inWrapUp` (`busyAgents`). Appliqué (B19) : l'agent est résolu avant de poser `answered`, un appel sortant l'occupe dès la composition, et `finalize()` n'enlève l'entrée qu'après les `await` (pas de trou avant l'après-appel).
+- INV-LIVE-4 : un agent est occupé ssi une entrée `(answered || outbound) && agentId` existe ou `inWrapUp` (`busyAgents`). `agentId` désigne le détenteur courant : après un transfert (B37), occupation et après-appel suivent le destinataire (`transferTo()`). Appliqué (B19) : l'agent est résolu avant de poser `answered`, un appel sortant l'occupe dès la composition, et `finalize()` n'enlève l'entrée qu'après les `await` (pas de trou avant l'après-appel).
 - INV-LIVE-5 : au plus un claim (Redirect) effectif par appel. Appliqué (B18) : `claiming` posé avant l'`await` du Redirect (remis à false si Asterisk refuse) ; un second « Décrocher » reçoit `taken`.
 
 | De | Déclencheur | Vers | Code |
@@ -127,6 +129,7 @@ Couplages clés : `M-LIVE` pilote la disponibilité (`busyAgents`, `waiting()`),
 | ABSENT | Newchannel / DialBegin (après 2-3 `await` ; les événements suivants attendent dans la file) | WAITING | `callTracker.ts` : `live.set` dans `handle()` |
 | WAITING | `/internal/message` | MESSAGE | `callTracker.ts` : `toMessage()` |
 | WAITING/MESSAGE | DialEnd ANSWER | ANSWERED (drapeau posé avant l'`await` UPDATE) | `callTracker.ts` : `handle()` DialEnd |
+| ANSWERED | DialEnd ANSWER d'un autre agent / `BlindTransfer` / `AttendedTransfer` réussi | reste ANSWERED ; `agentId` = nouveau détenteur, `last_agent_id` écrit en base, diffusion `call` (destinataire inconnu ou `agentId` identique : ignoré) | `callTracker.ts` : `transferTo()` |
 | WAITING | `/calls/claim` -> Redirect AMI | `claiming = true` (second claim : `taken`) ; sinon aucun changement | `callTracker.ts` : `claim()` |
 | tout | Hangup (canal Uniqueid = Linkedid) | ABSENT (`live.delete` et `yielding.delete` **après** `closeRow`) | `callTracker.ts` : `handle()` Hangup -> `finalize()` |
 | tout | AMI `connected` : `Status` du canal -> « No such channel » | ABSENT (`finalize()`) ; autre réponse ou erreur de transport : entrée conservée | `callTracker.ts` : `reconcile()` |
@@ -144,7 +147,7 @@ Annexes : `afterHours` (purge 60 s, correct) ; `yielding` (ensemble porté par `
 - Redémarrage API : `live` vide alors que l'appel continue (B10, **corrigé** : `CoreShowChannels` à la connexion AMI ; reste ouvert si l'AMI ne se connecte jamais).
 - Double claim : deux Redirect (B18, **corrigé** : `claiming`).
 - Agent ni occupé ni en après-appel entre `live.delete` et `setWrapUp` ; agent sortant ringable (B19, **corrigé**).
-- Transferts (nouvelle ligne absente, canal propriétaire) : comportement non modifié (B37, décision de conception).
+- Transferts : l'agent d'origine restait occupé et déclenchait son après-appel, le destinataire n'était pas occupé (B37, **corrigé**, décision produit n°4 : `transferTo()`). Limites : `BlindTransfer` marque le destinataire avant qu'il décroche ; le rôle de `TransferTarget*` pour la fusion de bridges est déduit de la documentation Asterisk 20 (noms de champs `Extension`, `TransferTargetChannel` confirmés), à vérifier sur un Asterisk réel ; `restoreChannel` reprend `last_agent_id ?? agent_id`.
 
 ### 3.3 M-AMI : connexion AMI
 
@@ -218,13 +221,14 @@ Consommateurs : `syncAgentsToAsterisk` (`S/index.ts`) et `LineMonitor` écoutent
 
 ### 3.6 M-ACC : compte agent
 
-**États.** `active` | `inactive` (« supprimé »). `is_admin` copié dans le JWT au login, mais relu en base à chaque requête (`app.auth`, `activeAgent()`).
+**États.** `active` <-> `inactive` (« désactivé ») : la réactivation est faite par un administrateur (décision produit n°3). `is_admin` copié dans le JWT au login, mais relu en base à chaque requête (`app.auth`, `activeAgent()`).
 
 **Invariants.**
 - INV-ACC-1 : un agent inactif ne peut ni se connecter, ni utiliser l'API, ni garder un socket, ni être sonné, ni posséder de compte SIP Asterisk. Appliqué (issue #2) pour le login, l'API, le renouvellement de jeton et les sockets.
 - INV-ACC-2 : il existe toujours au moins un administrateur actif. Appliqué (B41) : `DELETE /agents/:id` sous `pg_advisory_xact_lock(41)`, l'UPDATE refuse de désactiver le dernier administrateur actif (404).
-- INV-ACC-3 : les identifiants sont uniques, y compris inactifs (UNIQUE `username`). Conservé : un nom désactivé reste « brûlé » (décision produit, B41).
+- INV-ACC-3 : les identifiants sont uniques, y compris inactifs (UNIQUE `username`), et ne sont jamais réutilisés (décision produit n°3, B41) : l'identifiant est aussi le numéro interne et figure dans l'historique. `POST /agents` sur un identifiant désactivé renvoie un 409 dédié (« réactivez-le depuis l'équipe »).
 - INV-ACC-4 : un changement de mot de passe coupe les accès existants. Appliqué (B03) : `token_version + 1` ; les jetons émis avant la migration (sans `tv`, lu comme 0) restent valides jusqu'à leur expiration tant que le mot de passe n'a pas été changé.
+- INV-ACC-6 : la réactivation exige un administrateur et un nouveau mot de passe valide (`validPassword`, règle partagée création/changement/réactivation) ; elle invalide les anciennes sessions (`token_version + 1`). `GET /agents?all=1` n'inclut les désactivés que pour un administrateur.
 - INV-ACC-5 : un identifiant d'agent doit être un entier positif (`parseId` de `server/src/ids.ts`, partagé avec `routes/calls.ts` : 400 sinon, test `ids.test.ts`) ; un agent inexistant ou déjà inactif renvoie 404 (B41).
 
 | De | Déclencheur | Vers | Code |
@@ -232,11 +236,11 @@ Consommateurs : `syncAgentsToAsterisk` (`S/index.ts`) et `LineMonitor` écoutent
 | (aucun) | premier démarrage, `count(*) = 0` | `active` admin | `S/index.ts` |
 | (aucun) | `POST /agents` (admin) | `active` + synchro Asterisk | `S/routes/agents.ts` |
 | `active` | `DELETE /agents/:id` (admin, id != soi) | `inactive` + `realtime.disconnectAgent()` (sockets fermées en 4001) + synchro | `agents.ts` |
-| `inactive` | aucune route, aucun SQL | **terminal** | (absence) |
+| `inactive` | `POST /agents/:id/reactivate` (admin, `{password}`) | `active`, nouveau hash, `token_version + 1`, synchro Asterisk (`syncError` si échec) ; 409 si déjà actif, 404 si inconnu, 400 si mot de passe court | `agents.ts` ; `C/components/Team.tsx` (section « Désactivés », `reactivate`) |
 | `active` | `PUT /agents/:id/password` | même état, nouveau hash, `token_version + 1` (anciens jetons refusés par `activeAgent`) ; 404 si inconnu/inactif | `agents.ts` |
 | `active` | `POST` / `DELETE /agents` : synchro Asterisk en échec | l'écriture en base est conservée ; réponse avec `syncError: true` au lieu de 500 (et 409 au réessai) | `agents.ts` : `trySync()` |
 
-**Transitions/états invalides atteignables.** Inactif avec accès API/WS complet et renouvelable (B01, B02, **corrigés**) ; mot de passe changé, jetons actifs (B03, **corrigé**) ; zéro admin actif par deux désactivations parallèles et id inexistant/non numérique (B41, **partiel**) ; injection de configuration par `display_name` (B40, **corrigé**). Restent des décisions produit (B41) : un compte inactif est terminal (aucune réactivation), son nom d'utilisateur reste brûlé, et l'amorçage du premier administrateur compte les agents inactifs (`count(*)`). **Défaut constaté dans l'arbre de travail** : `parseId` de `routes/agents.ts` utilise `/^d{1,9}$/` (antislash manquant, `d` littéral) ; à corriger en `\d`, sinon tout identifiant numérique est refusé en 400.
+**Transitions/états invalides atteignables.** Inactif avec accès API/WS complet et renouvelable (B01, B02, **corrigés**) ; mot de passe changé, jetons actifs (B03, **corrigé**) ; zéro admin actif par deux désactivations parallèles et id inexistant/non numérique (B41, **corrigé**) ; injection de configuration par `display_name` (B40, **corrigé**). Compte inactif terminal (B41, **corrigé** : réactivation par un administrateur, `GET /agents?all=1`, section « Désactivés » de `Team.tsx`). Conservé volontairement (décision produit n°3) : l'identifiant d'un agent désactivé n'est jamais réutilisé, et l'amorçage (`S/index.ts`) compte les agents inactifs (`count(*)`) : l'administrateur par défaut n'est créé que si la table est vide, pour ne pas recréer un administrateur au mot de passe par défaut. Un administrateur désactivé se réactive depuis l'équipe.
 
 ### 3.7 M-TOK : session, jetons, anti-bruteforce
 
@@ -319,8 +323,8 @@ Consommateurs : `syncAgentsToAsterisk` (`S/index.ts`) et `LineMonitor` écoutent
 
 **Invariants.**
 - INV-IMP-1 : hiérarchie de sociétés sur 2 niveaux, sans auto-parent ni cycle. Appliqué (B26, test `companyTree.test.ts`) : règle unique `assertValidParent` / `parentError` (`S/companyTree.ts`) utilisée par `routes/companies.ts` et `routes/import.ts`, sous verrou `lockHierarchy` (`pg_advisory_xact_lock`) ; la suppression d'une société vérifie ses filiales sous le même verrou.
-- INV-IMP-2 : un numéro n'identifie qu'un contact (ou le choix est déterministe). **Partiel** (B38) : `ORDER BY id` dans `CALL_SELECT`, `/contacts/lookup` et l'import rend le choix déterministe ; l'unicité des numéros reste une décision produit.
-- INV-IMP-3 : deux imports/créations concurrents ne dupliquent pas (non appliqué : décision produit, B38).
+- INV-IMP-2 : un numéro peut appartenir à plusieurs contacts (décision produit n°5, B38), et l'identification ne choisit jamais arbitrairement. Appliqué : `/contacts/lookup` renvoie `contacts[]` (`ORDER BY c.name, c.id`) ; `CALL_SELECT` expose `contact_matches` (nombre de contacts), `contact_name` restant le premier contact (`ORDER BY id`) ; libellé partagé `C/lib/callerLabel.ts` (1 contact : son nom ; même société : la société ; sinon « N contacts possibles ») ; l'agent choisit dans `PhonePanel.tsx`.
+- INV-IMP-3 : créer ou modifier un contact avec un numéro déjà connu est autorisé mais signalé : `POST`/`PUT /contacts` renvoient `conflicts` (`conflictsOf()`), affiché dans `ContactForm.tsx` sans bloquer. Les doublons ne sont donc plus une anomalie.
 
 | De | Déclencheur | Vers | Code |
 |---|---|---|---|
@@ -328,7 +332,7 @@ Consommateurs : `syncAgentsToAsterisk` (`S/index.ts`) et `LineMonitor` écoutent
 | BEGIN | ligne en erreur | `ROLLBACK TO SAVEPOINT`, compteurs restaurés | `import.ts` |
 | BEGIN | fin | COMMIT ou ROLLBACK (dry run) | `import.ts` |
 
-**Transitions/états invalides atteignables.** Société auto-parente, cycles/3 niveaux, DELETE avec enfant concurrent (B26, **corrigés**) ; identification d'appelant non déterministe (B38, **corrigé**) mais doublons de contacts/numéros toujours possibles (décision produit) ; ré-création de sociétés supprimées par la migration héritée (B39, **corrigé** : `schema.sql` vide `contacts.company` une fois le contact rattaché).
+**Transitions/états invalides atteignables.** Société auto-parente, cycles/3 niveaux, DELETE avec enfant concurrent (B26, **corrigés**) ; identification d'appelant arbitraire (B38, **corrigé** : plusieurs contacts par numéro assumés, choix explicite, avertissement non bloquant ; résiduel : l'appli Android affiche `contact_name` sans « N contacts possibles », et société/priorité d'un appel viennent du premier contact) ; ré-création de sociétés supprimées par la migration héritée (B39, **corrigé** : `schema.sql` vide `contacts.company` une fois le contact rattaché).
 
 ### 3.12 M-REP : rapports mensuels
 
@@ -394,6 +398,7 @@ sip.js ré-enregistre seul à 99 % de `expires = 300` ; `reconnectionAttempts: 0
 - INV-SESS-2 : `answer()` est idempotent (un seul `accept` par invitation). Appliqué (issue #4) : sans effet sauf si `session.state === Initial` et `call.state === 'incoming'`.
 - INV-SESS-3 : `end()` ne touche que la session qu'il termine.
 - INV-SESS-4 : toute action d'appel (transfert, attente) ne s'exécute qu'une fois à la fois, avec retour d'erreur fidèle. Appliqué (B43, B45) : `controlBusy` dans `softphone.ts` ; messages d'erreur centralisés dans `C/lib/sipErrors.ts` (`callErrorMessage`, tests `sipErrors.test.ts`).
+- INV-SESS-6 : l'affichage de l'appelant suit `lookup.contacts` (B38) : un contact -> sa fiche ; plusieurs -> libellé `lookupLabel` et boutons de choix (`pickedId`, remis à zéro à chaque appel) ; société et priorité du contact choisi, ou priorité si l'un d'eux est prioritaire (`PhonePanel.tsx`).
 - INV-SESS-5 : la note de fin d'appel n'est pas perdue (B31) : `sendNote` conserve le texte et l'erreur, bouton « Réessayer » (`unsent`) ; la fiche `lookup` ignore les réponses d'un appel antérieur (B42) ; `stop()` raccroche l'appel en cours (B44).
 
 | De | Déclencheur | Vers | Code |
@@ -499,12 +504,14 @@ sip.js ré-enregistre seul à 99 % de `expires = 300` ; `reconnectionAttempts: 0
 - INV-NOTIF-1 : `ringingLinkedId` = l'appel réellement affiché.
 - INV-NOTIF-2 : l'activité affichée correspond à `ringingLinkedId` et disparaît avec la notification. Appliqué (B23) : un minuteur `RING_TIMEOUT_MS` (le même que `setTimeoutAfter`) appelle `cancelIncoming`, qui ferme l'activité.
 - INV-NOTIF-3 : un appel donné n'est affiché/sonné qu'une fois (dédup par linkedid). Appliqué (B47) : un linkedid déjà programmé, affiché ou refusé n'est pas reprogrammé.
+- INV-NOTIF-5 : une seule sonnerie à la fois par téléphone (décision produit n°1, B33). Appliqué : `CallService.shouldRing(current, incoming)` avec `current = ringingLinkedId` ou, avant l'affichage, `scheduledLinkedId` (délai 800 ms) ; un autre appel pendant la sonnerie est ignoré (la file serveur le route vers un collègue libre), comme le softphone web qui répond 486.
 - INV-NOTIF-4 : écran de verrouillage : `showWhenLocked`/`turnScreenOn` limités à l'appel. Appliqué (issue #5) : posés au claim, remis à false à la fin de l'appel.
 
 | De | Déclencheur | Vers | Code |
 |---|---|---|---|
-| IDLE | `call` ringing inbound, non after_hours, appli hors premier plan, `myStatus = available` | PENDING | `A/CallService.java` : traitement des messages `call` |
-| PENDING | `call` non ringing, même linkedid | IDLE | `CallService.java` |
+| IDLE | `call` ringing inbound, non after_hours, appli hors premier plan, `myStatus = available`, aucune autre sonnerie (`shouldRing`) | PENDING (`scheduledLinkedId` posé) |
+| PENDING/SHOWN | `call` ringing d'un autre linkedid | inchangé : appel ignoré et journalisé | `A/CallService.java` : `shouldRing()` | `A/CallService.java` : traitement des messages `call` |
+| PENDING | `call` non ringing, même linkedid | IDLE (`pendingLinkedId` et `scheduledLinkedId` libérés) | `CallService.java` |
 | PENDING | timer 800 ms | SHOWN | `A/CallNotifications.java` : `showIncoming()` |
 | SHOWN | `call` non ringing, id = `ringingLinkedId` | IDLE (`cancelIncoming`) | `CallService.java` |
 | SHOWN | Décrocher (notif ou activité) | `cancelIncoming`, `pendingClaim = id`, `showOverLockScreen(true)` | `A/MainActivity.java` : `handleIntent`, `showOverLockScreen()` |
@@ -514,7 +521,7 @@ sip.js ré-enregistre seul à 99 % de `expires = 300` ; `reconnectionAttempts: 0
 | SHOWN | `MainActivity.onResume` / service `onDestroy` | `cancelIncoming` | `MainActivity.java`, `CallService.java` |
 | SHOWN | timeout 90 s (`RING_TIMEOUT_MS`, minuteur et `setTimeoutAfter`) | `cancelIncoming` : notification retirée, activité fermée, `ringingLinkedId` libéré (B23) | `CallNotifications.java` |
 
-**Transitions/états invalides atteignables.** `showWhenLocked`/`turnScreenOn` jamais remis à false (B14, **corrigé** ; résiduel : si le claim échoue et qu'aucun appel n'est établi, le drapeau reste jusqu'à la fin d'un prochain appel) ; activité périmée (B23, **corrigé** : `onNewIntent`/`bind` et fermeture au timeout de 90 s) ; slot unique écrasé par un second appel (B33, **partiel** : refus et annulation ciblent le linkedid, mais un seul appel sonne à la fois, décision produit) ; ré-affichage d'un appel refusé (B47, **corrigé**) ; `pendingClaim` non atomique (B48, **corrigé** : `AtomicReference`) ; course lancement/annulation et recréation de `MainActivity` (section 6).
+**Transitions/états invalides atteignables.** `showWhenLocked`/`turnScreenOn` jamais remis à false (B14, **corrigé** ; résiduel : si le claim échoue et qu'aucun appel n'est établi, le drapeau reste jusqu'à la fin d'un prochain appel) ; activité périmée (B23, **corrigé** : `onNewIntent`/`bind` et fermeture au timeout de 90 s) ; slot unique écrasé par un second appel (B33, **corrigé** : refus et annulation ciblent le linkedid, et un second appel pendant la sonnerie est ignoré par `shouldRing`, décision produit n°1 ; pas de test automatisé, `javac` seulement) ; ré-affichage d'un appel refusé (B47, **corrigé**) ; `pendingClaim` non atomique (B48, **corrigé** : `AtomicReference`) ; course lancement/annulation et recréation de `MainActivity` (section 6).
 
 ### 3.22 A-WV : WebView Android
 
@@ -748,15 +755,15 @@ Tri par sévérité. Colonne « Conf. » : Confirmé (C) ou Probable (P). Le sta
 
 | ID | Titre | Conf. | Scénario et preuve | Impact | Issue, statut |
 |---|---|---|---|---|---|
-| B33 | Slot de sonnerie Android unique | C | `CallNotifications.ringingLinkedId` + notification `ID_CALL` uniques : B écrase A ; si B se termine, `cancelIncoming` coupe tout alors que A sonne encore ; la fin de A ne fait rien (id != ringing) | Appel manqué sur mobile, faible probabilité | #13, Partiel : refus et annulation ciblent le linkedid ; un seul appel sonne à la fois (décision produit) |
-| B34 | Désaffectation sans contrôle, id inexistant | C | `routes/calls.ts` : `assign:false` UPDATE inconditionnel (contourne le 409 sans `force`) ; assign/callback/category/notes acceptés sur tout statut ; id inexistant : `getCall` = null -> `broadcast('call', null)` ; notes -> violation FK = 500 ; id non numérique = 500 | Désaffectation du collègue, 500 | #8, Partiel : 404/400 sur id inexistant/non numérique, désaffectation soumise à la règle `force` ; restrictions par statut (décision produit) |
+| B33 | Slot de sonnerie Android unique | C | `CallNotifications.ringingLinkedId` + notification `ID_CALL` uniques : B écrase A ; si B se termine, `cancelIncoming` coupe tout alors que A sonne encore ; la fin de A ne fait rien (id != ringing) | Appel manqué sur mobile, faible probabilité | #13, Corrigé : refus et annulation ciblent le linkedid ; un autre appel pendant la sonnerie est ignoré (`CallService.shouldRing`, `scheduledLinkedId`), la file serveur le route vers un collègue libre (décision produit n°1) |
+| B34 | Désaffectation sans contrôle, id inexistant | C | `routes/calls.ts` : `assign:false` UPDATE inconditionnel (contourne le 409 sans `force`) ; assign/callback/category/notes acceptés sur tout statut ; id inexistant : `getCall` = null -> `broadcast('call', null)` ; notes -> violation FK = 500 ; id non numérique = 500 | Désaffectation du collègue, 500 | #8, Corrigé : 404/400 sur id inexistant/non numérique, désaffectation soumise à la règle `force` ; assignation et rappel réservés aux appels entrants manqués terminés (`S/followUp.ts`, 409 sinon, condition atomique dans l'UPDATE), catégorie et notes sur tout appel (décision produit n°2) |
 | B35 | Fuite `yieldingCalls` | C | `routes/internal.ts` : linkedid retiré seulement si `ring-targets` est rappelé ; appelant qui raccroche pendant l'attente n'est jamais retiré, pas nettoyé au Hangup | Croissance mémoire non bornée | #11, Corrigé : ensemble `yielding` porté par `CallTracker`, purgé au Hangup |
 | B36 | Cache `agentIds` jamais invalidé | C code, P scénario | `callTracker.ts` : cache username -> id ; base restaurée/agent recréé à la main => UPDATE `agent_id` en violation de FK (cf. B20) | Divergence BD/mémoire | #11, Corrigé : cache `agentIds` supprimé |
-| B37 | Transferts : agent attribué et canal propriétaire | C (`agent_id` NULL) / P (transfert, dépend du Linkedid) | `endpointOf(DestChannel)` null => `agent_id` NULL écrit, agent jamais marqué occupé ; transfert aveugle externe : pas de nouvelle ligne, l'agent reste occupé et déclenche son après-appel pendant la conversation externe ; Hangup n'agit que sur le canal Uniqueid = Linkedid : ligne clôturée trop tôt | Statistiques et disponibilité faussées | #11, Partiel : `COALESCE(agent_id)` ; transferts et Uniqueid (décision de conception) |
-| B38 | Doublons contacts/numéros, identification non déterministe | C | `contacts.phones` indexé GIN sans unicité ; `POST /contacts` sans vérification ; import SELECT-puis-INSERT sans verrou ; `CALL_SELECT` et `/contacts/lookup` : `LIMIT 1` sans `ORDER BY` | Fiche affichée arbitraire, rapports attribués à un doublon aléatoire | #8, Partiel : `ORDER BY id` déterministe ; unicité des numéros (décision produit) |
+| B37 | Transferts : agent attribué et canal propriétaire | C (`agent_id` NULL) / P (transfert, dépend du Linkedid) | `endpointOf(DestChannel)` null => `agent_id` NULL écrit, agent jamais marqué occupé ; transfert aveugle externe : pas de nouvelle ligne, l'agent reste occupé et déclenche son après-appel pendant la conversation externe ; Hangup n'agit que sur le canal Uniqueid = Linkedid : ligne clôturée trop tôt | Statistiques et disponibilité faussées | #11, Corrigé : `COALESCE(agent_id)` ; `agent_id` = premier qui décroche, `last_agent_id` = détenteur final (`transferTo()` sur DialEnd, `BlindTransfer`, `AttendedTransfer`), occupation et après-appel suivent le détenteur, « Transféré à X » (décision produit n°4). À vérifier sur un Asterisk réel |
+| B38 | Doublons contacts/numéros, identification non déterministe | C | `contacts.phones` indexé GIN sans unicité ; `POST /contacts` sans vérification ; import SELECT-puis-INSERT sans verrou ; `CALL_SELECT` et `/contacts/lookup` : `LIMIT 1` sans `ORDER BY` | Fiche affichée arbitraire, rapports attribués à un doublon aléatoire | #8, Corrigé : un numéro peut appartenir à plusieurs contacts ; `/contacts/lookup` renvoie `contacts[]`, `CALL_SELECT` expose `contact_matches`, libellé `callerLabel.ts`, avertissement non bloquant `conflicts` (décision produit n°5). Résiduel : Android affiche `contact_name` (premier contact) sans « N contacts possibles » |
 | B39 | Migration héritée ressuscite les sociétés supprimées | C | `schema.sql`, à chaque démarrage : `INSERT INTO companies ... SELECT DISTINCT trim(company) FROM contacts WHERE company_id IS NULL AND company <> ''` ; supprimer une société, redémarrer : recréée et re-liée | Suppression sans effet durable | #8, Corrigé : `schema.sql` vide `contacts.company` une fois rattaché |
 | B40 | Injection de configuration via `display_name` | C mécanisme (admin) | `routes/agents.ts` : seulement non vide ; `asteriskSync.ts` : écrit dans `callerid="..."` après avoir retiré les `"` ; un saut de ligne ou `;` injecte/tronque des lignes | Config PJSIP corrompue (droits admin requis) | #7, Corrigé : `confSafe` (test `asteriskSync.test.ts`) |
-| B41 | Désactivation terminale, nom brûlé, zéro admin actif | C | Aucune route ne remet `active = true` ; UNIQUE `username` inclut les inactifs (409) ; bootstrap sur `count(*)` incl. inactifs ; deux admins se désactivant en parallèle passent `id !== req.user.id` ; DELETE/PUT d'un id inexistant renvoie `{ok:true}`, non numérique = 500 | Verrouillage sans SQL | #14, Partiel : 400/404, dernier administrateur protégé (verrou consultatif) ; réactivation, nom brûlé, amorçage comptant les inactifs (décision produit) |
+| B41 | Désactivation terminale, zéro admin actif (nom brûlé : voulu) | C | Aucune route ne remet `active = true` ; UNIQUE `username` inclut les inactifs (409) ; bootstrap sur `count(*)` incl. inactifs ; deux admins se désactivant en parallèle passent `id !== req.user.id` ; DELETE/PUT d'un id inexistant renvoie `{ok:true}`, non numérique = 500 | Verrouillage sans SQL | #14, Corrigé : 400/404, dernier administrateur protégé (verrou consultatif) ; réactivation par un administrateur (`POST /agents/:id/reactivate`, `GET /agents?all=1`, « Désactivés » dans `Team.tsx`) ; identifiant jamais réutilisé (409 dédié) et amorçage inchangé, par décision produit n°3 |
 | B42 | Course sans annulation sur `lookup` | C code | `PhonePanel.tsx` : réponse d'un appel précédent écrase `lookup` ; la sonnerie prioritaire en dépend | Mauvaise fiche/sonnerie sur deux appels rapprochés | #12, Corrigé : réponse périmée ignorée |
 | B43 | Toute erreur d'`invite()` présentée comme micro | C | `softphone.ts` : appel hors ligne via F9 ou `callBack` (`Workspace.tsx`) sans le garde `registered` du bouton | Diagnostic trompeur | #12, Corrigé : `sipErrors.ts` (tests `sipErrors.test.ts`), garde `registered` |
 | B44 | Déconnexion/démontage pendant un appel sans raccrochage | C absence de traitement | `Workspace.tsx` : `void sp.stop()` ; `stop()` ne raccroche pas ni ne rejette un appel entrant ; le `setTimeout` de reconnexion teste `stopped` à l'armement | Correspondant en attente (effet SIP partiellement non vérifié) | #12, Corrigé : `stop()` raccroche |
@@ -780,15 +787,15 @@ Tri par sévérité. Colonne « Conf. » : Confirmé (C) ou Probable (P). Le sta
 | #3 | Client : ligne SIP et temps réel ne se rétablissent pas (reconnexion unique, drapeau `registered`, boucle WS 4001 + backoff, pas de resynchro) | B07, B08, B11, B16 | Corrigé |
 | #4 | Actions doublées non idempotentes (double « Décrocher » -> faux « Micro inaccessible », POST callback qui bascule) | B21, B22 | Corrigé |
 | #5 | Android : notification fantôme après déconnexion, écran verrouillé, `IncomingCallActivity` sans `onNewIntent` ni fin au timeout | B09, B14, B23 | Corrigé |
-| #6 | Présence en mémoire, pas de heartbeat WS, fenêtres de sonnerie à tort | B12, B17, B19, B46 | Partiel (reste : B12 « en ligne » = WebSocket, pas SIP enregistré, décision produit) |
+| #6 | Présence en mémoire, pas de heartbeat WS, fenêtres de sonnerie à tort | B12, B17, B19, B46 | Partiel (reste : B12 « en ligne » = WebSocket, pas SIP enregistré, décision produit encore ouverte) |
 | #7 | Synchro Asterisk non atomique et concurrente | B13, B15, B40 | Corrigé |
-| #8 | Intégrité des données : import, sociétés, contacts, API appels | B26, B34, B38, B39, B52 | Partiel (reste : B34 restrictions par statut, B38 unicité des numéros, décisions produit) |
+| #8 | Intégrité des données : import, sociétés, contacts, API appels | B26, B34, B38, B39, B52 | Corrigé (décisions produit n°2 et n°5 ; résiduel Android sur les contacts multiples, section 7.2) |
 | #9 | Anti-bruteforce et réglages `PUT` partiel | B29, B30 | Corrigé |
 | #10 | Rétention RGPD et rapports mensuels | B27, B28 | Partiel (reste : B28 premier envoi à l'activation, envoi manuel vs automatique ; B27 confirmation avant suppression, décisions produit) |
-| #11 | Claim double Redirect, `yielding`, LineMonitor, cache agents, transferts, appels en cours au redémarrage de l'API | B10, B18, B32, B35, B36, B37 | Partiel (reste : B37 transferts, décision de conception) |
+| #11 | Claim double Redirect, `yielding`, LineMonitor, cache agents, transferts, appels en cours au redémarrage de l'API | B10, B18, B32, B35, B36, B37 | Corrigé (décision produit n°4 ; fusion de bridges `TransferTarget*` à vérifier sur un Asterisk réel) |
 | #12 | Client : robustesse en appel (401 -> reload, note perdue, `lookup`, `invite`, déconnexion, contrôles d'appel) | B24, B31, B42, B43, B44, B45 | Corrigé (limite : `callActive` si `Workspace` se démonte en appel) |
-| #13 | Android/Desktop : `changeServer`, slot de sonnerie, dédup, `pendingClaim`, validation d'URL, divers | B25, B33, B47, B48, B49, B50, B51 | Partiel (reste : B33 un seul appel sonne à la fois, décision produit ; B50 arrière-plan pendant sonnerie web) |
-| #14 | Révocation des jetons au changement de mot de passe, secrets par défaut (`INTERNAL_TOKEN`...), comptes | B03, B04, B41 | Partiel (reste : B41 réactivation, nom brûlé, amorçage comptant les inactifs, décision produit) |
+| #13 | Android/Desktop : `changeServer`, slot de sonnerie, dédup, `pendingClaim`, validation d'URL, divers | B25, B33, B47, B48, B49, B50, B51 | Partiel (B33 corrigé, décision produit n°1 ; reste : B50 arrière-plan pendant sonnerie web) |
+| #14 | Révocation des jetons au changement de mot de passe, secrets par défaut (`INTERNAL_TOKEN`...), comptes | B03, B04, B41 | Corrigé (décision produit n°3) |
 
 Couverture : B01 à B52 sont chacun rattachés à une et une seule issue.
 
@@ -836,35 +843,46 @@ Correctifs présents dans l'arbre de travail (non commités). Chemins abrégés 
 | #5 | B09, B14, B23 (partiel) | `A/CallService.java` (`onDestroy`), `A/WebBridge.java` (`onCallEnded`), `A/MainActivity.java` (`showOverLockScreen`), `A/IncomingCallActivity.java` (`onNewIntent`, `bind`), `C/lib/native.ts` (`onCallEnded?`), `C/components/Workspace.tsx` (effet appel -> aucun appel) | aucun (pas d'infrastructure de test unitaire Android) | compilé avec `javac` contre android-37 et les dépendances en cache (pas avec Gradle) |
 | #6 | B12 (partiel), B17, B19, B46 | `S/realtime.ts` (`loadPresence`, `startHeartbeat`, `heartbeat`, `setPresence`), `S/db/schema.sql` (`agents.presence`), `S/callTracker.ts` (`finalize`, `busyAgents`), `C/components/Workspace.tsx` (présence optimiste) | `S/realtime.test.ts` (heartbeat), `S/callTracker.test.ts` | `npm test` dans `server/` |
 | #7 | B13, B15, B40 | `S/asteriskSync.ts` (file sérialisée, `rename`, `confSafe`, erreur si non `Success`), `S/routes/agents.ts` (`trySync`, `syncError`), `S/index.ts` | `S/asteriskSync.test.ts`, `S/ami.test.ts` | `npm test` dans `server/` |
-| #8 | B26, B39, B52 ; B34 et B38 partiels | `S/companyTree.ts` (nouveau), `S/routes/companies.ts`, `S/routes/import.ts`, `S/routes/calls.ts` (404, désaffectation), `S/routes/reports.ts` (`MONTH`), `S/routes/settings.ts` (`broadcastSnapshot`), `S/db.ts` (`ORDER BY id`), `S/db/schema.sql` | `S/companyTree.test.ts`, `S/reports.test.ts` | `npm test` dans `server/` |
+| #8 | B26, B34, B38, B39, B52 | `S/companyTree.ts` (nouveau), `S/routes/companies.ts`, `S/routes/import.ts`, `S/routes/calls.ts` (404, désaffectation, `isFollowUpEligible`), `S/followUp.ts` (nouveau : `FOLLOW_UP_SQL`, `FOLLOW_UP_ERROR`), `C/lib/followUp.ts` (nouveau : `canFollowUp`, aussi dans `takeCallback` de `C/lib/api.ts`), `C/components/CallDetailPanel.tsx`, `C/components/CallHistory.tsx`, `S/routes/contacts.ts` (`contacts[]`, `conflictsOf`), `S/db.ts` (`contact_matches`), `C/lib/callerLabel.ts` (nouveau), `C/components/PhonePanel.tsx`, `C/components/ContactForm.tsx`, `S/routes/reports.ts` (`MONTH`), `S/routes/settings.ts` (`broadcastSnapshot`), `S/db/schema.sql` | `S/companyTree.test.ts`, `S/reports.test.ts`, `S/followUp.test.ts` (409 sur appel non éligible, condition dans l'UPDATE), `C/lib/followUp.test.ts`, `S/routes/contacts.test.ts` (lookup multiple, création avec conflits), `C/lib/callerLabel.test.ts` | `npm test` dans `server/` |
 | #9 | B29, B30 | `S/settings.ts` (`saveSettings` fusion jsonb), `S/routes/auth.ts` (`recordFailure` avant `bcrypt`, `releaseAttempt`) | `S/settings.test.ts`, `S/authRoutes.test.ts` (échouent sans le correctif) | `npm test` dans `server/` |
 | #10 | B27 ; B28 partiel | `S/retention.ts` (fichier avant ligne), `S/callTracker.ts` (`checkVoicemail` retente), `S/index.ts` (`lastPurge` après succès), `S/reports.ts` (réservation, `monthlyRunning`) | `S/retention.test.ts`, `S/reports.test.ts` | `npm test` dans `server/` |
-| #11 | B10, B18, B32, B35, B36 ; B37 partiel | `S/callTracker.ts` (`restoreChannel`, `closeOrphans`, `closeRow`, `claiming`, `yielding`), `S/db.ts` (`migrate`), `S/lineMonitor.ts`, `S/routes/internal.ts` | `S/callTracker.test.ts`, `S/lineMonitor.test.ts` | `npm test` dans `server/` |
+| #11 | B10, B18, B32, B35, B36, B37 | `S/callTracker.ts` (`restoreChannel`, `closeOrphans`, `closeRow`, `claiming`, `yielding`, `transferTo`, cas `BlindTransfer` / `AttendedTransfer`), `S/db/schema.sql` (`calls.last_agent_id`, rattrapage des appels décrochés), `S/db.ts` (`migrate`, `last_agent_name`), `C/components/CallHistory.tsx` (`transferNote`), `S/lineMonitor.ts`, `S/routes/internal.ts` | `S/callTracker.test.ts` (dont 2 tests B37 : sans transfert ; transfert aveugle, accompagné, DialEnd), `S/lineMonitor.test.ts` | `npm test` dans `server/` |
 | #12 | B24, B31, B42, B43, B44, B45 | `C/lib/api.ts` (`expireSession`, `setCallActive`), `C/lib/softphone.ts` (`controlBusy`, `stop`), `C/lib/sipErrors.ts` (nouveau), `C/components/PhonePanel.tsx`, `C/components/Workspace.tsx` | `C/lib/api.test.ts`, `C/lib/sipErrors.test.ts` | `npm test` dans `client/` : 9 réussis |
-| #13 | B25, B47, B48, B49, B51 ; B33 et B50 partiels | `C/components/Login.tsx`, `A/WebBridge.java`, `A/MainActivity.java`, `A/CallNotifications.java`, `A/DeclineReceiver.java`, `A/BootReceiver.java`, `AndroidManifest.xml`, `desktop/src-tauri/src/lib.rs` (`parse_config`, `save_config`, `normalize_server`) | `cargo test` (2 : config corrompue, normalisation) ; aucun test Android | `cargo test` dans `desktop/src-tauri/` : 2 réussis ; Android compilé avec `javac` seulement |
-| #14 | B03, B04 ; B41 partiel | `S/config.ts` (`secret`, `isInternalToken`), `S/routes/auth.ts` (`activeAgent(id, tv)`), `S/index.ts` (`tv`), `S/routes/agents.ts` (`token_version`, dernier administrateur, `parseId`), `S/db/schema.sql` (`token_version`) | `S/config.test.ts`, `S/auth.test.ts`, `S/authRoutes.test.ts`, `S/ids.test.ts` | `npm test` dans `server/` : 35 réussis |
+| #13 | B25, B33, B47, B48, B49, B51 ; B50 partiel | `C/components/Login.tsx`, `A/WebBridge.java`, `A/MainActivity.java`, `A/CallService.java` (`shouldRing`, `scheduledLinkedId`), `A/CallNotifications.java`, `A/DeclineReceiver.java`, `A/BootReceiver.java`, `AndroidManifest.xml`, `desktop/src-tauri/src/lib.rs` (`parse_config`, `save_config`, `normalize_server`) | `cargo test` (2 : config corrompue, normalisation) ; aucun test Android | `cargo test` dans `desktop/src-tauri/` : 2 réussis ; Android compilé avec `javac` seulement |
+| #14 | B03, B04, B41 | `S/config.ts` (`secret`, `isInternalToken`), `S/routes/auth.ts` (`activeAgent(id, tv)`), `S/index.ts` (`tv`, amorçage), `S/routes/agents.ts` (`token_version`, dernier administrateur, `parseId`, `validPassword`, `POST /agents/:id/reactivate`, `GET /agents?all=1`, 409 dédié), `C/components/Team.tsx` (« Désactivés »), `S/db/schema.sql` (`token_version`) | `S/config.test.ts`, `S/auth.test.ts`, `S/authRoutes.test.ts`, `S/ids.test.ts`, `S/agentsRoutes.test.ts` (réactivation, 409, création sur identifiant désactivé) | `npm test` dans `server/` : 46 réussis |
 
-Vérification d'ensemble de l'arbre de travail : `npm test` dans `server/` (35 réussis ; B18, B29 et B30 échouent avec le correctif retiré, B05 et B06 de même), `npm test` dans `client/` (9 réussis), `cargo test` dans `desktop/src-tauri/` (2 réussis).
+Vérification d'ensemble de l'arbre de travail : `npm test` dans `server/` (46 réussis ; B18, B29 et B30 échouent avec le correctif retiré, B05 et B06 de même), `npm test` dans `client/` (13 réussis), `cargo test` dans `desktop/src-tauri/` (2 réussis). Android : `javac` seulement.
 
 ### 7.2 Limites restantes
 
 **Décisions produit encore ouvertes**
 - **B12** : « en ligne » signifie WebSocket ouvert, pas softphone SIP enregistré ; faut-il exiger l'enregistrement SIP pour être sonné ?
-- **B33** : un seul appel sonne à la fois sur Android (slot unique) ; faut-il en afficher plusieurs ?
-- **B34** : faut-il restreindre assignation, rappel, catégorie et notes aux appels `missed` ?
-- **B37** : transferts (agent attribué, canal propriétaire, nouvelle ligne pour un transfert externe) ; règle à définir.
-- **B38** : unicité des numéros de téléphone entre contacts ; l'identification reste seulement déterministe.
-- **B41** : réactivation d'un agent désactivé, réutilisation d'un nom d'utilisateur « brûlé », amorçage du premier administrateur qui compte les agents inactifs.
 - **B28** : activation de `reportsAuto` un jour >= 2 (envoi immédiat du mois précédent) ; envoi manuel qui annule l'automatique du mois ; un crash entre la réservation et l'envoi laisse un mois « envoyé » sans mail.
 - **B27** : confirmation avant une suppression de rétention irréversible.
 - **B29** : verrou optimiste pour un même champ modifié depuis deux formulaires périmés.
+
+Les décisions concernant B33, B34, B37, B38 et B41 sont tranchées et implémentées (section 8).
 
 **Limites techniques connues**
 - **Sans AMI** : si l'AMI ne se connecte jamais après un redémarrage de l'API, les lignes ouvertes le restent et les agents restent occupés (aucun repli sans AMI). La réconciliation n'est déclenchée que par l'événement `connected` ; elle ne termine un appel que sur « No such channel » ; pas de TTL ; un Hangup perdu sans coupure AMI n'est pas rattrapé. Le comportement réel de `CoreShowChannels` d'Asterisk n'a pas été exercé.
 - **Hors file** : `markAfterHours`, `toMessage` et `claim` restent hors de la file `enqueue`. Aucun rejeu automatique d'un événement dont la requête BD a échoué (B20).
 - **Jetons** : les jetons émis avant la migration (sans `tv`, lu comme 0) restent valides jusqu'à expiration tant que le mot de passe n'a pas été changé ; l'expiration du JWT n'est pas appliquée aux sockets `/ws` déjà ouvertes ; compteurs anti-bruteforce en mémoire (remise à zéro au redémarrage) et énumération par timing (B30).
 - **Client** : `callActive` de `C/lib/api.ts` reste vrai si `Workspace` se démonte en pleine communication (expiration de session différée indéfiniment, B24).
-- **Android** : B14 résiduel (claim échoué sans appel établi : le drapeau d'écran verrouillé reste jusqu'à la fin d'un prochain appel) ; arrière-plan pendant une sonnerie web non détecté (B50) ; aucun test automatisé, compilation `javac` seulement (pas Gradle).
+- **Transferts (B37)** : `BlindTransfer` marque le destinataire avant qu'il décroche ; le rôle de `TransferTarget*` pour la fusion de bridges est déduit, non vérifié sur un Asterisk réel (champs `Extension` et `TransferTargetChannel` confirmés dans la documentation Asterisk 20).
+- **Contacts (B38)** : l'appli Android affiche `contact_name` (premier contact) sans « N contacts possibles » ; société et priorité d'un appel viennent du premier contact.
+- **Android** : B14 résiduel (claim échoué sans appel établi : le drapeau d'écran verrouillé reste jusqu'à la fin d'un prochain appel) ; arrière-plan pendant une sonnerie web non détecté (B50) ; aucun test automatisé (y compris `CallService.shouldRing`, B33), compilation `javac` seulement (pas Gradle).
 - **Desktop** : un JSON de configuration corrompu fait oublier le serveur ; lecture-modification-écriture de `config.json` non verrouillée ; serveur injoignable sans page d'erreur (B51).
 - **LineMonitor** : un statut Registry transitoire est compté comme panne (B32).
 - **Tests** : pas de test automatisé pour `softphone.ts`, `loadAll`, B21/B22/B25/B31 ni le code Android.
+
+---
+
+## 8. Décisions produit
+
+Cinq points, auparavant listés comme « décision produit » ouverte, sont tranchés et implémentés.
+
+1. **Android : une seule sonnerie à la fois (B33).** Un second appel pendant la sonnerie est ignoré par le téléphone (`CallService.shouldRing` ; `scheduledLinkedId` couvre le délai de 800 ms avant l'affichage). *Raison :* la file serveur route cet appel vers un collègue libre, et le softphone web agit déjà ainsi (486). Pas de test automatisé Android (compilation `javac` seulement).
+2. **Suivi d'appel réservé aux entrants manqués terminés (B34).** « Je m'en occupe » et « Rappelé » ne s'appliquent qu'aux appels entrants `missed` terminés ; sinon 409. La condition (`FOLLOW_UP_SQL`, `S/followUp.ts`) est dans le WHERE de l'UPDATE, donc atomique ; côté client `canFollowUp` (`C/lib/followUp.ts`, aussi utilisé par `takeCallback` de `C/lib/api.ts`) reprend la règle. Catégorie et notes restent possibles sur tout appel. *Raison :* un appel répondu ou sortant n'a rien à rappeler. Tests : `S/followUp.test.ts`, `C/lib/followUp.test.ts`.
+3. **Agents : réactivation, identifiant jamais réutilisé (B41).** Un administrateur réactive un agent désactivé (`POST /agents/:id/reactivate` : nouveau mot de passe, `token_version + 1`, synchro Asterisk) depuis la section « Désactivés » de `Team.tsx` (liste `GET /agents?all=1`, administrateurs). L'identifiant n'est jamais réutilisé (409 dédié à la création) : c'est aussi le numéro interne et il figure dans l'historique. L'amorçage reste inchangé : l'administrateur par défaut n'est créé que si la table est vide, pour ne pas recréer un compte au mot de passe par défaut. Test : `S/agentsRoutes.test.ts`.
+4. **Transferts : une ligne par appel, détenteur final (B37).** `agent_id` = premier agent qui décroche (statistiques de délai) ; nouveau `last_agent_id` = détenteur final (`BlindTransfer` `Extension`, `AttendedTransfer` `TransferTargetChannel`, ou DialEnd ANSWER d'un autre agent). `busyAgents` et le temps après appel suivent le détenteur ; l'historique affiche « Transféré à X ». Le rattrapage de `schema.sql` est limité aux appels décrochés. *Réserves :* noms de champs confirmés dans la documentation Asterisk 20 ; rôle de `TransferTarget*` pour la fusion de bridges déduit, à vérifier sur un Asterisk réel ; `BlindTransfer` marque le destinataire avant qu'il décroche. Tests : 2 cas B37 dans `S/callTracker.test.ts`.
+5. **Contacts : un numéro, plusieurs contacts possibles (B38).** `/contacts/lookup` renvoie `contacts[]` ; libellé partagé `C/lib/callerLabel.ts` (1 contact : son nom ; même société : la société ; sinon « N contacts possibles » avec choix dans `PhonePanel.tsx`) ; avertissement non bloquant à l'enregistrement (`conflicts`) ; `CALL_SELECT` expose `contact_matches`. *Raison :* des collègues ou un standard partagent légitimement un numéro. *Résiduel :* l'appli Android affiche `contact_name` (premier contact) sans « N contacts possibles », et société/priorité de l'appel viennent du premier contact. Tests : `C/lib/callerLabel.test.ts`, `S/routes/contacts.test.ts`.

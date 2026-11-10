@@ -9,6 +9,10 @@ import { randomSecret } from './auth.js';
 
 const RESERVED = new Set(['ovh', 'admin-api', 's']);
 
+/** Règle commune des mots de passe (création, changement, réactivation). */
+const PASSWORD_ERROR = 'Mot de passe de 8 caractères minimum';
+const validPassword = (v: unknown) => String(v ?? '').length >= 8;
+
 export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClient }) {
   /** Synchro Asterisk après un changement déjà enregistré en base : un échec est signalé (syncError), pas une erreur 500. */
   const trySync = (log: FastifyInstance['log']) =>
@@ -20,9 +24,11 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       },
     );
 
-  app.get('/agents', { preHandler: app.auth }, async () => {
+  app.get<{ Querystring: { all?: string } }>('/agents', { preHandler: app.auth }, async (req) => {
+    // ?all=1 (administrateurs uniquement) : inclut les agents désactivés, pour l'écran Équipe
+    const all = req.query.all === '1' && req.user.isAdmin;
     const { rows } = await pool.query(
-      'SELECT id, username, display_name, is_admin FROM agents WHERE active ORDER BY display_name',
+      `SELECT id, username, display_name, is_admin${all ? ', active' : ''} FROM agents ${all ? '' : 'WHERE active'} ORDER BY display_name`,
     );
     return rows.map((a) => ({ ...a, online: realtime.isOnline(a.id), status: realtime.getPresence(a.id) }));
   });
@@ -38,7 +44,7 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       if (!/^[a-z][a-z0-9]{1,30}$/.test(username) || RESERVED.has(username)) {
         return reply.code(400).send({ error: 'Identifiant : lettres minuscules et chiffres, commence par une lettre' });
       }
-      if (!displayName || password.length < 8) {
+      if (!displayName || !validPassword(password)) {
         return reply.code(400).send({ error: 'Nom requis et mot de passe de 8 caractères minimum' });
       }
       try {
@@ -50,7 +56,13 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
         // L'agent existe déjà en base : un échec de synchro ne doit ni renvoyer 500 ni pousser au réessai (409)
         return (await trySync(req.log)) ? { ...rows[0], syncError: true } : rows[0];
       } catch (e: any) {
-        if (e.code === '23505') return reply.code(409).send({ error: 'Identifiant déjà utilisé' });
+        if (e.code === '23505') {
+          // Les identifiants ne sont jamais réutilisés : un agent désactivé se réactive, il ne se recrée pas
+          const { rows } = await pool.query('SELECT 1 FROM agents WHERE username = $1 AND NOT active', [username]);
+          return reply.code(409).send({
+            error: rows.length ? "Identifiant d'un agent désactivé : réactivez-le depuis l'équipe" : 'Identifiant déjà utilisé',
+          });
+        }
         throw e;
       }
     },
@@ -98,7 +110,7 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       if (id === null) return reply.code(400).send({ error: 'Identifiant invalide' });
       if (id !== req.user.id && !req.user.isAdmin) return reply.code(403).send({ error: 'Réservé aux administrateurs' });
       const password = String(req.body?.password ?? '');
-      if (password.length < 8) return reply.code(400).send({ error: 'Mot de passe de 8 caractères minimum' });
+      if (!validPassword(password)) return reply.code(400).send({ error: PASSWORD_ERROR });
       // token_version + 1 : les jetons déjà émis (session, appareil) cessent d'être valides
       const { rowCount } = await pool.query(
         'UPDATE agents SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 AND active',
@@ -106,6 +118,30 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       );
       if (!rowCount) return reply.code(404).send({ error: 'Agent introuvable' });
       return { ok: true };
+    },
+  );
+
+  /** Réactive un agent désactivé avec un nouveau mot de passe ; les anciennes sessions sont invalidées. */
+  app.post<{ Params: { id: string }; Body: { password: string } }>(
+    '/agents/:id/reactivate',
+    { preHandler: [app.auth, app.adminOnly] },
+    async (req, reply) => {
+      const id = parseId(req.params.id);
+      if (id === null) return reply.code(400).send({ error: 'Identifiant invalide' });
+      const password = String(req.body?.password ?? '');
+      if (!validPassword(password)) return reply.code(400).send({ error: PASSWORD_ERROR });
+      const { rowCount } = await pool.query(
+        'UPDATE agents SET active = true, password_hash = $2, token_version = token_version + 1 WHERE id = $1 AND NOT active',
+        [id, await bcrypt.hash(password, 10)],
+      );
+      if (!rowCount) {
+        const { rows } = await pool.query('SELECT 1 FROM agents WHERE id = $1', [id]);
+        return rows.length
+          ? reply.code(409).send({ error: 'Agent déjà actif' })
+          : reply.code(404).send({ error: 'Agent introuvable' });
+      }
+      // La présence a déjà été remise à zéro à la désactivation (realtime.disconnectAgent)
+      return (await trySync(req.log)) ? { ok: true, syncError: true } : { ok: true };
     },
   );
 }

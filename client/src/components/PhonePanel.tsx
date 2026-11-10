@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api, type Agent, type Call, type Lookup } from '../lib/api';
+import { lookupLabel } from '../lib/callerLabel';
 import { formatClock, formatDate, formatNumber } from '../lib/format';
 import { startRingtone } from '../lib/ringtone';
 import type { PhoneState, Softphone } from '../lib/softphone';
@@ -48,6 +49,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   const sp = () => softphone.current;
   const [number, setNumber] = useState('');
   const [lookup, setLookup] = useState<Lookup>(null);
+  const [pickedId, setPickedId] = useState<number | null>(null); // contact choisi parmi plusieurs possibles
   const [showKeypad, setShowKeypad] = useState(false);
   const [showTransfer, setShowTransfer] = useState(false);
   const [note, setNote] = useState('');
@@ -104,6 +106,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   // Qui appelle ? (contact + dernier échange)
   useEffect(() => {
     setLookup(null);
+    setPickedId(null);
     if (!call?.number) return;
     let stale = false; // réponse d'un appel précédent ignorée
     api<Lookup>(`/contacts/lookup?number=${encodeURIComponent(call.number)}`).then((l) => !stale && setLookup(l)).catch(() => {});
@@ -159,11 +162,14 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
     else setUnsent({ ...unsent, id });
   };
 
-  const who = lookup?.contact?.name ?? (call?.displayName && call.displayName !== call.number ? call.displayName : null);
+  // Plusieurs contacts peuvent partager un numéro : libellé commun tant que l'agent n'a pas choisi (B38)
+  const contacts = lookup?.contacts ?? [];
+  const picked = contacts.length === 1 ? contacts[0] : contacts.find((c) => c.id === pickedId) ?? null;
+  const who = picked?.name ?? lookupLabel(contacts) ?? (call?.displayName && call.displayName !== call.number ? call.displayName : null);
   // Société du contact, ou société dont c'est le standard
-  const companyName = lookup?.contact?.company_name ?? lookup?.company?.name ?? null;
-  const parentName = lookup?.contact?.parent_name ?? lookup?.company?.parent_name ?? null;
-  const priority = !!(lookup?.contact?.priority ?? lookup?.company?.priority);
+  const companyName = picked ? picked.company_name : contacts.length ? null : lookup?.company?.name ?? null;
+  const parentName = picked ? picked.parent_name : contacts.length ? null : lookup?.company?.parent_name ?? null;
+  const priority = !!(picked ? picked.priority : contacts.length ? contacts.some((c) => c.priority) : lookup?.company?.priority);
 
   // Client prioritaire : sonnerie distincte (la sonnerie normale est lancée par Workspace)
   useEffect(() => {
@@ -186,6 +192,15 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
             {parentName && <span> · groupe {parentName}</span>}
           </p>
         )}
+        {contacts.length > 1 && !picked && (
+          <div className="transfer">
+            {contacts.map((c) => (
+              <button key={c.id} className="btn block" onClick={() => setPickedId(c.id)}>
+                {c.name}{c.company_name && <span className="muted small"> · {c.company_name}</span>}
+              </button>
+            ))}
+          </div>
+        )}
         {lookup?.lastCall && (
           <div className="last-call">
             <strong>Dernier appel</strong> {formatDate(lookup.lastCall.started_at)}
@@ -193,7 +208,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
             {lookup.lastCall.last_note && <p>« {lookup.lastCall.last_note} »</p>}
           </div>
         )}
-        {!lookup?.contact && !lookup?.company && <p className="muted small">Numéro inconnu du carnet</p>}
+        {contacts.length === 0 && !lookup?.company && <p className="muted small">Numéro inconnu du carnet</p>}
         <div className="answer-row">
           <div className="key-hint">
             <button className="round-btn danger" onClick={() => sp()?.hangup()} aria-label="Refuser (F8)">
@@ -292,7 +307,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
               {noteSaved && <span className="small ok-text">Note enregistrée</span>}
             </div>
             {noteError && <p className="error small">{noteError}</p>}
-            {!lookup?.contact && call.number && (
+            {contacts.length === 0 && call.number && (
               <button className="btn ghost" onClick={() => onAddContact(lookup?.number ?? call.number)}>
                 <UserPlus size={16} /> Ajouter au carnet
               </button>

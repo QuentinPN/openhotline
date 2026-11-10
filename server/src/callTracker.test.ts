@@ -25,10 +25,14 @@ const fakeQuery: any = async (sql: string, params: any[] = []) => {
     return { rows: [{ id: 1 }] };
   }
   if (sql.includes('WHERE c.id = $1')) return { rows: [{ ...row }] };
-  if (sql.includes('FROM agents')) return { rows: [{ id: 7 }] };
+  if (sql.includes('FROM agents')) return { rows: [{ id: params[0] === 'bob' ? 8 : 7 }] };
+  if (sql.includes('SET last_agent_id')) {
+    row.last_agent_id = params[1];
+    return { rows: [] };
+  }
   if (sql.includes(`status = 'answered', answered_at = now()`)) {
     await sleep(delays.answer);
-    Object.assign(row, { status: 'answered', answered_at: new Date(), agent_id: params[1] });
+    Object.assign(row, { status: 'answered', answered_at: new Date(), agent_id: params[1], last_agent_id: params[1] });
     return { rows: [] };
   }
   if (sql.includes('SET ended_at = now()')) {
@@ -203,5 +207,44 @@ describe('CallTracker', () => {
     assert.deepEqual(closed, [6]);
     assert.deepEqual(tracker.liveCallIds(), [5]);
     assert.ok(tracker.busyAgents().has(7));
+  });
+
+  it('B37 : sans transfert, last_agent reste l’agent qui a décroché', async () => {
+    ami.emit('event', newchannel);
+    ami.emit('event', dialEnd);
+    await tracker.idle();
+    assert.equal(row.agent_id, 7);
+    assert.equal(row.last_agent_id, 7);
+  });
+
+  it('B37 : transfert (aveugle, accompagné, DialEnd) : le détenteur change, agent_id reste', async () => {
+    for (const ev of [
+      { Event: 'BlindTransfer', Result: 'Success', TransfereeLinkedid: 'L1', Extension: 'bob' },
+      { Event: 'AttendedTransfer', Result: 'Success', TransfereeLinkedid: 'L1', TransferTargetChannel: 'PJSIP/bob-0000001c' },
+      { Event: 'DialEnd', Linkedid: 'L1', DestChannel: 'PJSIP/bob-0000001c', DialStatus: 'ANSWER' },
+    ]) {
+      ami.emit('event', newchannel);
+      ami.emit('event', dialEnd);
+      ami.emit('event', ev);
+      await tracker.idle();
+      assert.equal(row.agent_id, 7, ev.Event);
+      assert.equal(row.last_agent_id, 8, ev.Event);
+      assert.ok(tracker.busyAgents().has(8));
+      assert.ok(!tracker.busyAgents().has(7));
+      ami.emit('event', hangup);
+      await tracker.idle();
+    }
+  });
+
+  it('B37 : le temps après appel s’applique au détenteur final', async () => {
+    const wraps: number[] = [];
+    (realtime as any).setWrapUp = (id: number) => wraps.push(id);
+    ami.emit('event', newchannel);
+    ami.emit('event', dialEnd);
+    ami.emit('event', { Event: 'BlindTransfer', Result: 'Success', TransfereeLinkedid: 'L1', Extension: 'bob' });
+    ami.emit('event', hangup);
+    await tracker.idle();
+    (realtime as any).setWrapUp = () => {};
+    assert.deepEqual(wraps, [8]);
   });
 });
