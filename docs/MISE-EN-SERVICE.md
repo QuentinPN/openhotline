@@ -104,6 +104,7 @@ Cochez chaque point dans l'ordre. En cas d'échec, voyez la section **Dépannage
 - [ ] **Journal** : dans *Appels*, la ligne indique « Pris par … » avec la durée.
 - [ ] **Note** : ajoutez une note pendant l'appel. Elle apparaît dans le détail de l'appel.
 - [ ] **Appel sortant** : composez un numéro de portable. Le portable affiche le numéro de la hotline.
+- [ ] **Numéro surtaxé refusé** : composez un 0899… ; l'appel est rejeté.
 - [ ] **Transfert** : pendant un appel, *Transférer* vers un collègue.
 - [ ] **File d'attente** : un agent seul *Disponible* est déjà en ligne ; un deuxième appel entend l'annonce puis la musique, et l'agent sonne dès qu'il raccroche le premier appel.
 - [ ] **Messagerie** : passez les deux agents *En pause* et appelez. Vous devez entendre l'annonce, laisser un message, puis le retrouver dans *Appels > Messages vocaux*, où il s'écoute.
