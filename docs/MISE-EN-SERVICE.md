@@ -1,0 +1,132 @@
+# OpenHotline : guide de mise en service
+
+Ce guide s'adresse à la personne qui installe OpenHotline et qui a accès au Manager OVH. Comptez environ 1 h, dont 20 minutes d'installation automatique.
+
+---
+
+## 1. Ce qu'il faut avant de commencer
+
+| | |
+|---|---|
+| **Serveur** | Un VPS **Debian 12 ou 13** avec une **IP publique**. Un petit VPS OVH suffit (2 vCPU, 2 Go de RAM). Accès SSH en root ou en sudo. |
+| **Nom de domaine** | Un sous-domaine, par exemple `hotline.votresociete.fr`, avec un enregistrement DNS **A** qui pointe vers l'IP du VPS. Il est obligatoire pour le HTTPS, sans lequel le micro ne fonctionne pas. |
+| **Ligne OVH** | Dans le Manager OVH, *Télécom > VoIP > votre groupe > votre ligne* : l'**identifiant SIP** (souvent `0033…`), le **mot de passe SIP** et le **registrar** (`sip3.ovh.fr`, `sip.ovh.fr`…). Si vous ne connaissez pas le mot de passe SIP, régénérez-le depuis le Manager. |
+
+### Côté OVH
+
+- **Débranchez Softcall et MicroSIP de la ligne**, ou désinstallez-les. OpenHotline devient le seul appareil inscrit. Sinon, les appels risquent de sonner à deux endroits ou d'être refusés.
+- Si le Manager le propose pour votre ligne, **limitez l'accès SIP à l'IP du VPS** (restriction IP). C'est une protection forte contre le piratage.
+- Vérifiez le **plafond de consommation** et **bloquez les destinations surtaxées et internationales** si vous n'en avez pas besoin.
+
+## 2. Installation
+
+Sur le VPS :
+
+```bash
+sudo apt-get install -y git
+```
+
+```bash
+git clone <ADRESSE-DU-DÉPÔT> openhotline && cd openhotline
+```
+
+```bash
+sudo bash deploy/debian/install.sh
+```
+
+Le script pose quelques questions :
+
+| Question | Réponse |
+|---|---|
+| Identifiant SIP OVH | ex. `0033123456789` |
+| Mot de passe SIP OVH | celui du Manager (sans apostrophe `'`) |
+| Registrar OVH | ex. `sip3.ovh.fr` |
+| Numéro présenté en sortant | en général l'identifiant SIP |
+| Nom de domaine | `hotline.votresociete.fr` |
+| IP publique | proposée automatiquement |
+| Mot de passe admin | à noter : c'est le premier compte de l'appli |
+| E-mail | pour les alertes d'expiration du certificat HTTPS (facultatif) |
+
+Ensuite, tout est automatique :
+- compilation d'Asterisk, 10 à 20 minutes ;
+- base de données ;
+- certificat HTTPS ;
+- pare-feu et fail2ban ;
+- sauvegarde quotidienne.
+
+À la fin, le script affiche l'adresse de l'appli et l'état de la ligne OVH.
+
+> Les réponses sont enregistrées dans `/etc/openhotline/openhotline.env`. Pour en changer une, modifiez ce fichier puis relancez `sudo bash deploy/debian/install.sh`.
+
+## 3. Vérifications : la recette
+
+Cochez chaque point dans l'ordre. En cas d'échec, voyez la section **Dépannage**.
+
+### Serveur
+
+- [ ] `https://hotline.votresociete.fr` affiche la page de connexion, avec le cadenas dans le navigateur.
+- [ ] La ligne OVH est inscrite. `sudo asterisk -rx "pjsip show registrations"` doit afficher **Registered**.
+
+### Premier paramétrage (connecté en `admin`)
+
+- [ ] **Équipe** : changer le mot de passe admin (icône clé), puis créer un compte par agent.
+- [ ] **Réglages** :
+  - vérifier les horaires (lundi au vendredi, 9 h–12 h 30 et 13 h 30–18 h par défaut) ;
+  - cliquer **Fériés** pour l'année en cours et la suivante ;
+  - régler la durée de sonnerie.
+- [ ] **Réglages > Annonces vocales** : enregistrer au micro les deux annonces, *Hotline fermée* et *Personne de disponible*. Un texte suggéré est fourni ; remplacez `[nom de la société]` par le vrai nom.
+
+### Appels (avec deux agents connectés sur deux PC, ou un PC et un mobile)
+
+- [ ] **Appel entrant** : depuis un portable, appelez le numéro de la hotline. Les deux agents sonnent, et la fiche de l'appelant s'affiche.
+- [ ] **Décroché** : un agent décroche, l'autre arrête de sonner. Le **son passe dans les deux sens**.
+- [ ] **Journal** : dans *Appels*, la ligne indique « Pris par … » avec la durée.
+- [ ] **Note** : ajoutez une note pendant l'appel. Elle apparaît dans le détail de l'appel.
+- [ ] **Appel sortant** : composez un numéro de portable. Le portable affiche le numéro de la hotline.
+- [ ] **Transfert** : pendant un appel, *Transférer* vers un collègue.
+- [ ] **Messagerie** : passez les deux agents *En pause* et appelez. Vous devez entendre l'annonce, laisser un message, puis le retrouver dans *Appels > Messages vocaux*, où il s'écoute.
+- [ ] **Fermeture** : dans *Réglages*, choisissez *Forcer fermée* et appelez. Vous devez entendre l'annonce « fermée ». Remettez ensuite *Selon les horaires*.
+- [ ] **4G** : refaites un appel avec un agent sur mobile en 4G, sans Wi-Fi.
+- [ ] **Android verrouillé** : verrouillez le téléphone Android et appelez. Il doit sonner en plein écran ; appuyez sur *Décrocher*.
+
+## 4. Installer les applis des agents
+
+Les liens se trouvent sur la page de connexion de l'appli (*Installer l'appli : Windows · Android*).
+
+### Windows
+
+1. Télécharger `OpenHotline-Setup.exe`.
+2. Si Windows affiche « Windows a protégé votre ordinateur », cliquer **Informations complémentaires**, puis **Exécuter quand même**. L'installeur n'est pas signé.
+3. Au premier lancement, saisir l'adresse `hotline.votresociete.fr`, puis se connecter.
+
+L'appli démarre avec Windows et se range près de l'horloge : fermer la fenêtre ne coupe pas la ligne. **F9** décroche et **F8** raccroche, même quand une autre appli est au premier plan. Ces deux raccourcis peuvent être désactivés depuis l'icône près de l'horloge.
+
+### Android
+
+Voir [mobile/README.md](../mobile/README.md), section « Installation sur un téléphone ». Retenez surtout qu'il faut **accepter toutes les autorisations demandées**, sinon le téléphone ne sonnera pas quand il est verrouillé.
+
+### Sans installation
+
+L'appli fonctionne aussi dans Chrome ou Edge. Dans ce cas, il faut garder l'onglet ouvert pour recevoir les appels.
+
+## 5. Dépannage
+
+| Problème | Piste |
+|---|---|
+| Ligne OVH **non inscrite** | Vérifier l'identifiant, le mot de passe et le registrar dans `/etc/openhotline/openhotline.env`, puis relancer `install.sh`. Les messages d'erreur s'affichent avec `sudo asterisk -rvvv`. Vérifier aussi qu'OVH n'a pas une restriction IP qui exclut le VPS. |
+| **Pas de son**, ou son dans un seul sens | Le paramètre `PUBLIC_IP` de `/etc/openhotline/openhotline.env` doit contenir l'IP publique du VPS. Le pare-feu du fournisseur, s'il existe, doit laisser passer les ports UDP 10000 à 10099. |
+| Personne ne sonne | Les agents doivent être *Disponible* et non *En pause*, et l'indicateur « Ligne connectée » doit être vert. Vérifier aussi les horaires dans *Réglages*. |
+| « Serveur hors ligne » dans l'appli | Voir `sudo systemctl status openhotline-api` et `sudo journalctl -u openhotline-api -n 50`. |
+| Android ne sonne pas verrouillé | La notification « Prêt à recevoir les appels » doit être affichée. Vérifier l'optimisation de batterie (*Paramètres > Applis > OpenHotline > Batterie > Non restreinte*) et https://dontkillmyapp.com pour la marque du téléphone. |
+| Certificat HTTPS refusé | Le DNS doit pointer vers le VPS et le port 80 doit être ouvert. Relancer ensuite `install.sh`. |
+
+## 6. Exploitation
+
+| | |
+|---|---|
+| **Mise à jour** | `cd openhotline && git pull && sudo bash deploy/debian/install.sh` |
+| **Sauvegardes** | Automatiques chaque nuit dans `/var/backups/openhotline`, conservées 14 jours. Base, messages vocaux et annonces y sont inclus. **Copiez-les aussi hors du serveur**, par exemple avec la sauvegarde OVH du VPS. |
+| **Restaurer la base** | `sudo -u postgres pg_restore --clean -d openhotline /var/backups/openhotline/base-AAAA-MM-JJ.dump` |
+| **Journaux** | `journalctl -u openhotline-api -f` · `sudo asterisk -rvvv` · `/var/log/asterisk/` |
+| **Mot de passe oublié** | Un administrateur peut le changer dans *Équipe* (icône clé). Pour le compte admin lui-même : `sudo bash /srv/openhotline/deploy/debian/reset-password.sh admin` |
+| **RGPD** | Le carnet, les notes et les messages vocaux sont des données personnelles. Définissez une durée de conservation et informez les appelants dans l'annonce si besoin. |

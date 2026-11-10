@@ -1,0 +1,28 @@
+[Unit]
+Description=OpenHotline API
+After=network-online.target postgresql.service asterisk.service
+Wants=postgresql.service
+
+[Service]
+User=openhotline
+Group=openhotline
+EnvironmentFile=/etc/openhotline/openhotline.env
+Environment=NODE_ENV=production
+# Joignable uniquement via nginx
+Environment=HOST=127.0.0.1
+Environment=VOICEMAIL_DIR=/var/spool/asterisk/openhotline-voicemail
+Environment=GREETINGS_DIR=/var/lib/asterisk/sounds/openhotline
+WorkingDirectory=/srv/openhotline/server
+ExecStart=/usr/bin/node dist/index.js
+Restart=always
+RestartSec=3
+# Les comptes SIP générés (mots de passe) ne sont lisibles que par Asterisk
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/etc/asterisk/generated /var/lib/asterisk/sounds/openhotline
+
+[Install]
+WantedBy=multi-user.target

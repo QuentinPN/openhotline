@@ -1,0 +1,17 @@
+{$DOMAIN} {
+	# API + temps réel  ->  https://DOMAIN/api/...  et  wss://DOMAIN/api/ws
+	handle_path /api/* {
+		reverse_proxy api:3000
+	}
+
+	# WebSocket SIP des softphones  ->  wss://DOMAIN/sip
+	handle /sip {
+		rewrite * /ws
+		reverse_proxy asterisk:8088
+	}
+
+	# Application web
+	handle {
+		reverse_proxy web:80
+	}
+}

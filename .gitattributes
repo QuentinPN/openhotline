@@ -1,0 +1,9 @@
+# Fins de ligne Unix partout : les scripts et configs tournent sur le serveur Debian
+* text=auto eol=lf
+*.bat text eol=crlf
+*.apk binary
+*.exe binary
+*.jar binary
+*.png binary
+*.ico binary
+*.icns binary

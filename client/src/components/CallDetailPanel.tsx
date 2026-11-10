@@ -1,0 +1,108 @@
+import { Check, Phone, Undo2, UserPlus, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { api, apiObjectUrl, type Call, type CallDetail } from '../lib/api';
+import { formatDate, formatDuration, formatNumber } from '../lib/format';
+import { CallIcon, callSummary } from './CallHistory';
+
+type Props = {
+  id: number;
+  lastCallEvent: Call | null;
+  onClose: () => void;
+  onDial: (n: string) => void;
+  onAddContact: (n: string) => void;
+};
+
+export function CallDetailPanel({ id, lastCallEvent, onClose, onDial, onAddContact }: Props) {
+  const [call, setCall] = useState<CallDetail | null>(null);
+  const [note, setNote] = useState('');
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+
+  // Message vocal : chargé avec le jeton (une balise <audio> ne peut pas l'envoyer)
+  useEffect(() => {
+    setAudioUrl(null);
+    if (!call?.voicemail_sec || call.id !== id) return;
+    let url: string | null = null;
+    apiObjectUrl(`/calls/${id}/voicemail`).then((u) => setAudioUrl((url = u))).catch(() => {});
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [call?.id, call?.voicemail_sec]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const load = () => api<CallDetail>(`/calls/${id}`).then(setCall).catch(() => {});
+  useEffect(() => void load(), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (lastCallEvent?.id === id) void load();
+  }, [lastCallEvent]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const addNote = async () => {
+    if (!note.trim()) return;
+    await api(`/calls/${id}/notes`, { body: { body: note } });
+    setNote('');
+    void load();
+  };
+
+  return (
+    <aside className="drawer" aria-label="Détail de l'appel">
+      <div className="drawer-head">
+        <h2>Détail de l'appel</h2>
+        <button className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={20} /></button>
+      </div>
+      {!call ? (
+        <p className="muted">Chargement…</p>
+      ) : (
+        <div className="stack">
+          <div className="detail-caller">
+            <CallIcon call={call} />
+            <div>
+              <div className="title">{call.contact_name ?? formatNumber(call.number)}</div>
+              {call.contact_name && <div className="sub">{formatNumber(call.number)}{call.contact_company && ` · ${call.contact_company}`}</div>}
+            </div>
+          </div>
+
+          <dl className="facts">
+            <dt>Date</dt><dd>{formatDate(call.started_at)}</dd>
+            <dt>Type</dt><dd>{call.direction === 'inbound' ? 'Entrant' : 'Sortant'}{call.after_hours && ' · hors horaires'}</dd>
+            <dt>Résultat</dt><dd>{callSummary(call)}</dd>
+            <dt>{call.direction === 'inbound' ? 'Décroché par' : 'Appelé par'}</dt><dd>{call.agent_name ?? '–'}</dd>
+            <dt>Attente</dt><dd>{formatDuration(call.wait_sec)}</dd>
+            <dt>Durée</dt><dd>{formatDuration(call.duration_sec)}</dd>
+          </dl>
+
+          {call.voicemail_sec && (
+            <div className="voicemail">
+              <strong>Message vocal · {formatDuration(call.voicemail_sec)}</strong>
+              {audioUrl ? <audio src={audioUrl} controls /> : <span className="muted small">Chargement…</span>}
+            </div>
+          )}
+
+          <div className="row wrap">
+            {call.number && (
+              <button className="btn primary" onClick={() => onDial(call.number!)}><Phone size={16} /> Rappeler</button>
+            )}
+            {call.status === 'missed' && (
+              <button className="btn" onClick={() => api<CallDetail>(`/calls/${id}/callback`, { method: 'POST', body: {} }).then(load)}>
+                {call.callback_at ? <><Undo2 size={16} /> Remettre à rappeler</> : <><Check size={16} /> Marquer comme rappelé</>}
+              </button>
+            )}
+            {!call.contact_id && call.number && (
+              <button className="btn ghost" onClick={() => onAddContact(call.number!)}><UserPlus size={16} /> Ajouter au carnet</button>
+            )}
+          </div>
+
+          <h3>Notes</h3>
+          {call.notes.length === 0 && <p className="muted small">Aucune note pour cet appel.</p>}
+          <ul className="notes">
+            {call.notes.map((n) => (
+              <li key={n.id}>
+                <p>{n.body}</p>
+                <span className="muted small">{n.agent_name ?? '?'} · {formatDate(n.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+          <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ajouter une note…" />
+          <button className="btn" disabled={!note.trim()} onClick={addNote}>Ajouter la note</button>
+        </div>
+      )}
+    </aside>
+  );
+}

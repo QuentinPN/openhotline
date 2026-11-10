@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+server/asterisk-generated/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+server/data/

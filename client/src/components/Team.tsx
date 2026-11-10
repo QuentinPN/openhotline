@@ -1,0 +1,94 @@
+import { KeyRound, Trash2, UserPlus } from 'lucide-react';
+import { useState } from 'react';
+import { api, type Agent, type Me } from '../lib/api';
+
+type Props = { me: Me; agents: Agent[]; busyIds: Set<number | null>; onChanged: () => void };
+
+function presenceLabel(a: Agent, busy: boolean) {
+  if (!a.online) return { text: 'Hors ligne', cls: 'off' };
+  if (busy) return { text: 'En communication', cls: 'busy' };
+  if (a.status === 'pause') return { text: 'En pause', cls: 'pause' };
+  return { text: 'Disponible', cls: 'available' };
+}
+
+export function Team({ me, agents, busyIds, onChanged }: Props) {
+  const [form, setForm] = useState({ username: '', display_name: '', password: '', is_admin: false });
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    try {
+      await api('/agents', { body: form });
+      setForm({ username: '', display_name: '', password: '', is_admin: false });
+      setOpen(false);
+      onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const changePassword = async (a: Agent) => {
+    const who = a.id === me.id ? 'votre compte' : a.display_name;
+    const password = prompt(`Nouveau mot de passe pour ${who} (8 caractères minimum) :`);
+    if (!password) return;
+    try {
+      await api(`/agents/${a.id}/password`, { method: 'PUT', body: { password } });
+      alert('Mot de passe modifié.');
+    } catch (err) {
+      alert((err as Error).message);
+    }
+  };
+
+  const remove = async (a: Agent) => {
+    if (!confirm(`Désactiver le compte de ${a.display_name} ? Son historique d'appels est conservé.`)) return;
+    await api(`/agents/${a.id}`, { method: 'DELETE' });
+    onChanged();
+  };
+
+  return (
+    <div className="stack">
+      <div className="page-head">
+        <h1>Équipe</h1>
+        {me.is_admin && (
+          <button className="btn primary" onClick={() => setOpen((v) => !v)}><UserPlus size={16} /> Ajouter un agent</button>
+        )}
+      </div>
+
+      {open && (
+        <form className="card form-grid" onSubmit={create}>
+          <label>Nom affiché<input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} /></label>
+          <label>Identifiant<input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value.toLowerCase() })} placeholder="ex : alice" /></label>
+          <label>Mot de passe<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="8 caractères minimum" /></label>
+          <label className="check"><input type="checkbox" checked={form.is_admin} onChange={(e) => setForm({ ...form, is_admin: e.target.checked })} /> Administrateur</label>
+          {error && <p className="error">{error}</p>}
+          <div className="row end"><button className="btn primary">Créer le compte</button></div>
+          <p className="muted small">Le compte téléphonique est créé automatiquement : l'agent n'a qu'à se connecter.</p>
+        </form>
+      )}
+
+      <ul className="list">
+        {agents.map((a) => {
+          const p = presenceLabel(a, busyIds.has(a.id));
+          return (
+            <li key={a.id} className="list-row">
+              <div className="avatar">{a.display_name.slice(0, 1).toUpperCase()}</div>
+              <div className="grow">
+                <div className="title">{a.display_name} {a.is_admin && <span className="tag">admin</span>}</div>
+                <div className="sub">@{a.username}</div>
+              </div>
+              <span className={`presence ${p.cls}`}><span className="dot" /> {p.text}</span>
+              {(me.is_admin || a.id === me.id) && (
+                <button className="icon-btn" title="Changer le mot de passe" onClick={() => changePassword(a)}><KeyRound size={18} /></button>
+              )}
+              {me.is_admin && a.id !== me.id && (
+                <button className="icon-btn" title="Désactiver" onClick={() => remove(a)}><Trash2 size={18} /></button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

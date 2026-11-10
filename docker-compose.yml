@@ -1,0 +1,93 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: openhotline
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: openhotline
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openhotline"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: ./server
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://openhotline:${DB_PASSWORD}@db:5432/openhotline
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      ADMIN_USERNAME: ${ADMIN_USERNAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      AMI_HOST: asterisk
+      AMI_USER: ${AMI_USER}
+      AMI_PASSWORD: ${AMI_PASSWORD}
+      SIP_WS_URL: ${SIP_WS_URL}
+      SIP_DOMAIN: ${SIP_DOMAIN}
+      ASTERISK_GENERATED_DIR: /data/asterisk-generated
+      VOICEMAIL_DIR: /data/voicemail
+      GREETINGS_DIR: /data/greetings
+    volumes:
+      - asterisk-generated:/data/asterisk-generated
+      - voicemail:/data/voicemail
+      - greetings:/data/greetings
+    ports:
+      - "3000:3000"
+
+  asterisk:
+    build: ./asterisk
+    restart: unless-stopped
+    environment:
+      OVH_SIP_USER: ${OVH_SIP_USER}
+      OVH_SIP_PASSWORD: ${OVH_SIP_PASSWORD}
+      OVH_SIP_DOMAIN: ${OVH_SIP_DOMAIN}
+      OVH_NUMBER: ${OVH_NUMBER}
+      PUBLIC_IP: ${PUBLIC_IP}
+      AMI_USER: ${AMI_USER}
+      AMI_PASSWORD: ${AMI_PASSWORD}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN}
+      API_INTERNAL_URL: http://api:3000
+    volumes:
+      - asterisk-generated:/etc/asterisk/generated
+      - voicemail:/var/spool/asterisk/openhotline-voicemail
+      - greetings:/var/lib/asterisk/sounds/openhotline
+    ports:
+      - "5060:5060/udp"
+      - "8088:8088"
+      - "10000-10099:10000-10099/udp"
+
+  web:
+    build:
+      context: ./client
+      args:
+        VITE_API_URL: ${VITE_API_URL}
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+
+  # Production : HTTPS automatique (Let's Encrypt). Lancer avec --profile prod
+  caddy:
+    image: caddy:2-alpine
+    profiles: [prod]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    ports:
+      - "80:80"
+      - "443:443"
+
+volumes:
+  pgdata:
+  asterisk-generated:
+  voicemail:
+  greetings:
+  caddy-data:

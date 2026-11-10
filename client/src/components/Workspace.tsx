@@ -1,0 +1,255 @@
+import { BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, apiBase, type Agent, type AuthSession, type Call, type Contact, type Presence, type Stats } from '../lib/api';
+import { formatNumber } from '../lib/format';
+import { android } from '../lib/native';
+import { connectRealtime } from '../lib/realtime';
+import { startRingtone, stopRingtone } from '../lib/ringtone';
+import { Softphone, type PhoneState } from '../lib/softphone';
+import { CallDetailPanel } from './CallDetailPanel';
+import { CallHistory } from './CallHistory';
+import { DownloadLinks } from './DownloadLinks';
+import { ContactForm } from './ContactForm';
+import { Contacts } from './Contacts';
+import { PhonePanel } from './PhonePanel';
+import { Settings } from './Settings';
+import { ShortcutsHelp } from './ShortcutsHelp';
+import { Team } from './Team';
+
+type View = 'history' | 'contacts' | 'team' | 'settings' | 'phone';
+
+export function Workspace({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
+  const me = session.agent;
+  const phoneRef = useRef<Softphone | null>(null);
+  const [phone, setPhone] = useState<PhoneState>({ registered: false, call: null, error: null });
+  const [view, setView] = useState<View>('history');
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [liveCalls, setLiveCalls] = useState<Record<number, Call>>({});
+  const [lastCallEvent, setLastCallEvent] = useState<Call | null>(null);
+  const [contactsVersion, setContactsVersion] = useState(0);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [online, setOnline] = useState(false);
+  const [selectedCallId, setSelectedCallId] = useState<number | null>(null);
+  const [contactDraft, setContactDraft] = useState<Partial<Contact> | null>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const openShortcuts = useCallback(() => setShowShortcuts(true), []);
+
+  // --- Softphone
+  useEffect(() => {
+    const sp = new Softphone(session.sip, setPhone);
+    phoneRef.current = sp;
+    void sp.start();
+    return () => void sp.stop();
+  }, [session.sip]);
+
+  // --- Appli Android : le service natif garde le lien avec le serveur pour sonner écran verrouillé
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!android) return;
+    api<{ token: string }>('/auth/device-token', { body: {} })
+      .then(({ token }) => android?.onSession(new URL(apiBase, location.href).href.replace(/\/$/, ''), token, me.id))
+      .catch(() => {});
+  }, [me.id]);
+
+  // "Décrocher" dans la notification : une fois la ligne connectée, on demande l'appel au serveur
+  useEffect(() => {
+    if (!android || !phone.registered) return;
+    const claim = () => {
+      const linkedid = android?.takeClaim();
+      if (linkedid) api('/calls/claim', { body: { linkedid } }).catch((e) => setNotice((e as Error).message));
+    };
+    claim();
+    window.addEventListener('openhotline-claim', claim);
+    return () => window.removeEventListener('openhotline-claim', claim);
+  }, [phone.registered]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(''), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  // --- Données initiales + temps réel
+  const loadAgents = useCallback(() => api<Agent[]>('/agents').then(setAgents).catch(() => {}), []);
+  const loadStats = useCallback(() => api<Stats>('/calls/stats').then(setStats).catch(() => {}), []);
+
+  useEffect(() => {
+    void loadAgents();
+    void loadStats();
+    api<Call[]>('/calls/live')
+      .then((calls) => setLiveCalls(Object.fromEntries(calls.map((c) => [c.id, c]))))
+      .catch(() => {});
+
+    return connectRealtime(
+      session.token,
+      (m) => {
+        if (m.type === 'call' && m.data) {
+          const call = m.data as Call;
+          setLastCallEvent(call);
+          setLiveCalls((prev) => {
+            const next = { ...prev };
+            if (call.ended_at) delete next[call.id];
+            else next[call.id] = call;
+            return next;
+          });
+          void loadStats();
+        } else if (m.type === 'presence') {
+          const snap = new Map((m.data as { agentId: number; status: Presence }[]).map((p) => [p.agentId, p.status]));
+          setAgents((prev) => prev.map((a) => ({ ...a, online: snap.has(a.id), status: snap.get(a.id) ?? a.status })));
+        } else if (m.type === 'contacts') {
+          setContactsVersion((v) => v + 1);
+        }
+      },
+      setOnline,
+    );
+  }, [session.token, loadAgents, loadStats]);
+
+  // --- Sonnerie + notification système à l'arrivée d'un appel
+  const incoming = phone.call?.state === 'incoming';
+  useEffect(() => {
+    if (!incoming || !phone.call) return;
+    startRingtone();
+    // Le préfixe 📞 fait passer l'appli Windows au premier plan (cf. desktop/src-tauri/src/lib.rs)
+    const previousTitle = document.title;
+    document.title = `📞 ${phone.call.displayName || formatNumber(phone.call.number)} – OpenHotline`;
+    let notif: Notification | undefined;
+    if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+      notif = new Notification('Appel entrant', { body: phone.call.displayName || formatNumber(phone.call.number) });
+      notif.onclick = () => window.focus();
+    }
+    return () => {
+      stopRingtone();
+      document.title = previousTitle;
+      notif?.close();
+    };
+  }, [incoming]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+  }, []);
+
+  const myStatus = agents.find((a) => a.id === me.id)?.status ?? 'available';
+  const setPresence = (status: Presence) => void api('/presence', { method: 'PUT', body: { status } });
+  const myCall = Object.values(liveCalls).find((c) => c.agent_id === me.id) ?? null;
+  const dial = (n: string) => void phoneRef.current?.dial(n);
+  const addContact = (number?: string | null) => setContactDraft({ phones: number ? [number] : [] });
+  const busyAgentIds = new Set(Object.values(liveCalls).filter((c) => c.status === 'answered').map((c) => c.agent_id));
+
+  const nav: { id: View; label: string; icon: typeof History; badge?: number }[] = [
+    { id: 'history', label: 'Appels', icon: History, badge: stats?.to_callback },
+    { id: 'contacts', label: 'Contacts', icon: BookUser },
+    { id: 'team', label: 'Équipe', icon: Users },
+    { id: 'settings', label: 'Réglages', icon: SettingsIcon },
+  ];
+
+  return (
+    <div className={`app ${view === 'phone' || phone.call ? 'show-phone' : ''}`}>
+      <aside className="sidebar">
+        <div className="brand">
+          <img src="/icon.svg" alt="" width={28} height={28} /> OpenHotline
+        </div>
+        <nav>
+          {nav.map((n) => (
+            <button key={n.id} className={`nav-item ${view === n.id ? 'active' : ''}`} onClick={() => setView(n.id)}>
+              <n.icon size={18} /> {n.label}
+              {!!n.badge && <span className="badge">{n.badge}</span>}
+            </button>
+          ))}
+        </nav>
+        <DownloadLinks />
+        <div className="sidebar-foot">
+          <div className="me">
+            <strong>{me.display_name}</strong>
+            <span className="muted small">@{me.username}</span>
+          </div>
+          <button className="icon-btn" title="Se déconnecter" onClick={() => { android?.onLogout(); onLogout(); }}>
+            <LogOut size={18} />
+          </button>
+        </div>
+      </aside>
+
+      <main className="main">
+        <header className="topbar">
+          <div className="presence-switch" role="group" aria-label="Mon statut">
+            <button className={myStatus === 'available' ? 'on available' : ''} onClick={() => setPresence('available')}>
+              Disponible
+            </button>
+            <button className={myStatus === 'pause' ? 'on pause' : ''} onClick={() => setPresence('pause')}>
+              En pause
+            </button>
+          </div>
+          <div className="status-chips">
+            <span className={`chip ${phone.registered ? 'ok' : 'ko'}`}>
+              <span className="dot" /> {phone.registered ? 'Ligne connectée' : 'Connexion à la ligne…'}
+            </span>
+            {phone.error && <span className="chip ko" role="alert">{phone.error}</span>}
+            {!online && <span className="chip ko"><span className="dot" /> Serveur hors ligne</span>}
+            {notice && <span className="chip ko" role="status">{notice}</span>}
+            <button className="icon-btn" title="Raccourcis clavier (?)" onClick={openShortcuts}><Keyboard size={18} /></button>
+          </div>
+        </header>
+
+        <div className="view">
+          {view === 'history' && (
+            <CallHistory
+              lastCallEvent={lastCallEvent}
+              stats={stats}
+              selectedId={selectedCallId}
+              onSelect={setSelectedCallId}
+              onDial={dial}
+              onAddContact={addContact}
+            />
+          )}
+          {view === 'contacts' && (
+            <Contacts
+              version={contactsVersion}
+              onDial={dial}
+              onEdit={(c) => setContactDraft(c)}
+              onNew={() => addContact()}
+            />
+          )}
+          {view === 'settings' && <Settings isAdmin={me.is_admin} />}
+          {view === 'team' && (
+            <Team me={me} agents={agents} busyIds={busyAgentIds} onChanged={loadAgents} />
+          )}
+        </div>
+
+        {selectedCallId && (
+          <CallDetailPanel
+            id={selectedCallId}
+            lastCallEvent={lastCallEvent}
+            onClose={() => setSelectedCallId(null)}
+            onDial={dial}
+            onAddContact={addContact}
+          />
+        )}
+      </main>
+
+      <section className="phone">
+        <PhonePanel
+          phone={phone}
+          softphone={phoneRef}
+          myCall={myCall}
+          agents={agents.filter((a) => a.id !== me.id && a.online)}
+          onAddContact={addContact}
+          contactsVersion={contactsVersion}
+          onShowShortcuts={openShortcuts}
+        />
+      </section>
+
+      <nav className="tabbar">
+        {[...nav, { id: 'phone' as View, label: 'Téléphone', icon: Phone }].map((n) => (
+          <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => setView(n.id)}>
+            <n.icon size={20} />
+            <span>{n.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      {showShortcuts && <ShortcutsHelp onClose={() => setShowShortcuts(false)} />}
+      {contactDraft && (
+        <ContactForm initial={contactDraft} onClose={() => setContactDraft(null)} onSaved={() => setContactDraft(null)} />
+      )}
+    </div>
+  );
+}

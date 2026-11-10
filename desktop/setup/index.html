@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenHotline</title>
+<style>
+  :root {
+    --bg: #f4f6f7; --surface: #fff; --border: #dde2e5; --text: #182426; --muted: #5f6e72;
+    --accent: #0f6e6e; --danger: #c8372d;
+    font-family: 'Segoe UI', system-ui, sans-serif; color: var(--text);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #101718; --surface: #172122; --border: #2c3a3c; --text: #e6eeee; --muted: #93a4a6; --accent: #3fb5ad; --danger: #ef5a4f; }
+  }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); padding: 16px; box-sizing: border-box; }
+  form { width: min(420px, 100%); display: grid; gap: 14px; background: var(--surface); padding: 32px 28px; border-radius: 14px; box-shadow: 0 4px 16px rgb(0 0 0 / .08); text-align: center; }
+  img { justify-self: center; }
+  h1 { margin: 0; font-size: 1.4rem; }
+  p { margin: 0; color: var(--muted); }
+  label { display: grid; gap: 6px; text-align: left; font-weight: 500; font-size: .9rem; }
+  input { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { font: inherit; font-weight: 600; padding: 10px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+  .error { color: var(--danger); font-size: .9rem; min-height: 1.2em; }
+  small { color: var(--muted); }
+</style>
+</head>
+<body>
+  <form id="f">
+    <img src="icon.svg" alt="" width="56" height="56">
+    <h1>Bienvenue sur OpenHotline</h1>
+    <p>Indiquez l'adresse de la hotline, fournie par votre administrateur.</p>
+    <label>
+      Adresse du serveur
+      <input id="url" placeholder="hotline.votresociete.fr" autocomplete="url" autofocus required>
+    </label>
+    <div class="error" id="err" role="alert"></div>
+    <button>Continuer</button>
+    <small>Elle pourra être changée plus tard depuis l'icône OpenHotline près de l'horloge.</small>
+  </form>
+  <script>
+    document.getElementById('f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = document.getElementById('err');
+      err.textContent = '';
+      try {
+        await window.__TAURI__.core.invoke('set_server', { url: document.getElementById('url').value });
+      } catch (x) {
+        err.textContent = String(x);
+      }
+    });
+  </script>
+</body>
+</html>

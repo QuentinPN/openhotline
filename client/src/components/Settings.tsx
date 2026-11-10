@@ -1,0 +1,221 @@
+import { CalendarPlus, Plus, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { api, type HotlineSettings, type Range, type Weekday } from '../lib/api';
+import { frenchHolidays } from '../lib/holidays';
+import { GreetingCard } from './GreetingCard';
+
+const DAYS: [Weekday, string][] = [
+  ['1', 'Lundi'],
+  ['2', 'Mardi'],
+  ['3', 'Mercredi'],
+  ['4', 'Jeudi'],
+  ['5', 'Vendredi'],
+  ['6', 'Samedi'],
+  ['7', 'Dimanche'],
+];
+
+const MODES: { id: HotlineSettings['mode']; label: string }[] = [
+  { id: 'auto', label: 'Selon les horaires' },
+  { id: 'open', label: 'Forcer ouverte' },
+  { id: 'closed', label: 'Forcer fermée' },
+];
+
+const formatDay = (d: string) =>
+  new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+
+/** Résumé lisible des horaires, réutilisé dans le texte d'annonce suggéré. */
+function hoursSummary(s: HotlineSettings) {
+  const fmt = (r: Range) => `de ${r.from.replace(':', ' h ').replace(' h 00', ' h')} à ${r.to.replace(':', ' h ').replace(' h 00', ' h')}`;
+  const weekdays = DAYS.slice(0, 5).map(([d]) => JSON.stringify(s.week[d]));
+  if (weekdays.every((w) => w === weekdays[0]) && s.week['1'].length) {
+    return `du lundi au vendredi, ${s.week['1'].map(fmt).join(' et ')}`;
+  }
+  return 'aux horaires indiqués sur notre site';
+}
+
+export function Settings({ isAdmin }: { isAdmin: boolean }) {
+  const [saved, setSaved] = useState<HotlineSettings | null>(null);
+  const [s, setS] = useState<HotlineSettings | null>(null);
+  const [newDate, setNewDate] = useState('');
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+
+  useEffect(() => {
+    api<HotlineSettings>('/settings').then((x) => {
+      setSaved(x);
+      setS(x);
+    });
+  }, []);
+
+  if (!s || !saved) return <p className="muted">Chargement…</p>;
+
+  const dirty = JSON.stringify({ ...s, greetings: 0, openNow: 0 }) !== JSON.stringify({ ...saved, greetings: 0, openNow: 0 });
+  const update = (patch: Partial<HotlineSettings>) => {
+    setS({ ...s, ...patch });
+    setStatus('');
+  };
+  const setDay = (d: Weekday, ranges: Range[]) => update({ week: { ...s.week, [d]: ranges } });
+  const addDates = (dates: string[]) => update({ closedDates: [...new Set([...s.closedDates, ...dates])].sort() });
+  const year = new Date().getFullYear();
+  const upcoming = s.closedDates.filter((d) => d >= new Date().toISOString().slice(0, 10));
+
+  const save = async () => {
+    setError('');
+    try {
+      const res = await api<HotlineSettings>('/settings', { method: 'PUT', body: s });
+      setSaved(res);
+      setS(res);
+      setStatus('Réglages enregistrés');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  // Les annonces sont enregistrées immédiatement : on garde le reste du formulaire tel quel
+  const onGreetingChange = (res: HotlineSettings) => {
+    setSaved({ ...saved, greetings: res.greetings });
+    setS({ ...s, greetings: res.greetings });
+  };
+
+  const company = '[nom de la société]';
+  const vmText = s.voicemail
+    ? 'Laissez-nous votre nom, votre numéro et l’objet de votre appel après le bip : nous vous rappellerons au plus vite.'
+    : 'Merci de rappeler un peu plus tard.';
+
+  return (
+    <div className="stack settings">
+      <div className="page-head">
+        <h1>Réglages</h1>
+        <span className={`status-pill ${saved.openNow ? 'open' : 'closed'}`}>
+          <span className="dot" /> Hotline {saved.openNow ? 'ouverte' : 'fermée'} en ce moment
+        </span>
+      </div>
+      {!isAdmin && <p className="muted">Seul un administrateur peut modifier ces réglages.</p>}
+
+      <fieldset disabled={!isAdmin} className="stack">
+        <section className="card stack">
+          <h2>Ouverture de la hotline</h2>
+          <div className="tabs" role="radiogroup" aria-label="Mode d'ouverture">
+            {MODES.map((m) => (
+              <button key={m.id} role="radio" aria-checked={s.mode === m.id} className={s.mode === m.id ? 'active' : ''} onClick={() => update({ mode: m.id })}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            {s.mode === 'auto' && 'Les appels sonnent pendant les horaires ci-dessous, sauf les jours de fermeture.'}
+            {s.mode === 'open' && 'Les appels sonnent tout le temps, quels que soient les horaires (pratique pour une astreinte).'}
+            {s.mode === 'closed' && 'Personne ne sonne : les appelants entendent l’annonce « hors horaires » (pratique pour une fermeture imprévue).'}
+          </p>
+        </section>
+
+        <section className="card stack">
+          <h2>Horaires d'ouverture</h2>
+          <div className="week">
+            {DAYS.map(([d, label]) => {
+              const ranges = s.week[d];
+              return (
+                <div key={d} className="day-row">
+                  <label className="check day-name">
+                    <input
+                      type="checkbox"
+                      checked={ranges.length > 0}
+                      onChange={(e) => setDay(d, e.target.checked ? [{ from: '09:00', to: '18:00' }] : [])}
+                    />
+                    {label}
+                  </label>
+                  <div className="ranges">
+                    {ranges.length === 0 && <span className="muted small">Fermé</span>}
+                    {ranges.map((r, i) => (
+                      <span key={i} className="range">
+                        <input type="time" value={r.from} aria-label={`${label} début`} onChange={(e) => setDay(d, ranges.map((x, j) => (j === i ? { ...x, from: e.target.value } : x)))} />
+                        <span className="muted">à</span>
+                        <input type="time" value={r.to} aria-label={`${label} fin`} onChange={(e) => setDay(d, ranges.map((x, j) => (j === i ? { ...x, to: e.target.value } : x)))} />
+                        <button className="icon-btn" title="Retirer cette plage" onClick={() => setDay(d, ranges.filter((_, j) => j !== i))}><X size={16} /></button>
+                      </span>
+                    ))}
+                    {ranges.length > 0 && ranges.length < 3 && (
+                      <button className="btn ghost small-btn" onClick={() => setDay(d, [...ranges, { from: '14:00', to: '18:00' }])}>
+                        <Plus size={14} /> Plage
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="card stack">
+          <h2>Jours de fermeture</h2>
+          <p className="muted small">Jours fériés, ponts, congés… La hotline est fermée toute la journée.</p>
+          <div className="row wrap">
+            <button className="btn" onClick={() => addDates(frenchHolidays(year))}><CalendarPlus size={16} /> Fériés {year}</button>
+            <button className="btn" onClick={() => addDates(frenchHolidays(year + 1))}><CalendarPlus size={16} /> Fériés {year + 1}</button>
+            <input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} aria-label="Ajouter une date" style={{ width: 'auto' }} />
+            <button className="btn" disabled={!newDate} onClick={() => { addDates([newDate]); setNewDate(''); }}>Ajouter</button>
+          </div>
+          {upcoming.length === 0 ? (
+            <p className="muted small">Aucune fermeture à venir.</p>
+          ) : (
+            <ul className="chips">
+              {upcoming.map((d) => (
+                <li key={d}>
+                  {formatDay(d)}
+                  <button className="icon-btn" title="Retirer" onClick={() => update({ closedDates: s.closedDates.filter((x) => x !== d) })}><X size={14} /></button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="card stack">
+          <h2>Appels non décrochés</h2>
+          <label className="inline">
+            Faire sonner les agents pendant
+            <input type="number" min={10} max={120} value={s.ringSeconds} onChange={(e) => update({ ringSeconds: Number(e.target.value) })} />
+            secondes, puis jouer l'annonce
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={s.voicemail} onChange={(e) => update({ voicemail: e.target.checked })} />
+            Proposer de laisser un message vocal (écoutable dans l'historique des appels)
+          </label>
+        </section>
+      </fieldset>
+
+      {isAdmin && (
+        <div className="save-bar">
+          {error && <span className="error">{error}</span>}
+          {status && !dirty && <span className="small ok-text">{status}</span>}
+          {dirty && <span className="small muted">Modifications non enregistrées</span>}
+          <button className="btn ghost" disabled={!dirty} onClick={() => setS(saved)}>Annuler</button>
+          <button className="btn primary" disabled={!dirty} onClick={save}>Enregistrer</button>
+        </div>
+      )}
+
+      <fieldset disabled={!isAdmin} className="card stack">
+        <h2>Annonces vocales</h2>
+        <p className="muted small">
+          Enregistrez-les directement au micro (ou importez un MP3/WAV). Tant qu'aucune annonce n'est enregistrée, un message
+          standard est joué.
+        </p>
+        <GreetingCard
+          kind="closed"
+          title="Hotline fermée"
+          when="Jouée en dehors des horaires, les jours de fermeture ou en mode « Forcer fermée »."
+          suggestion={`Bonjour, vous êtes bien sur la hotline de ${company}. Nos bureaux sont actuellement fermés. Nous sommes joignables ${hoursSummary(saved)}. ${vmText}`}
+          hasCustom={saved.greetings.closed}
+          onChange={onGreetingChange}
+        />
+        <GreetingCard
+          kind="unavailable"
+          title="Personne de disponible"
+          when={`Jouée pendant les horaires, quand personne n'a décroché au bout de ${saved.ringSeconds} secondes.`}
+          suggestion={`Bonjour, vous êtes bien sur la hotline de ${company}. Tous nos conseillers sont actuellement occupés. ${vmText}`}
+          hasCustom={saved.greetings.unavailable}
+          onChange={onGreetingChange}
+        />
+      </fieldset>
+    </div>
+  );
+}

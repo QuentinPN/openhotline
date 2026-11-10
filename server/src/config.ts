@@ -1,0 +1,36 @@
+const env = (name: string, fallback?: string): string => {
+  const v = process.env[name] ?? fallback;
+  if (v === undefined) throw new Error(`Variable d'environnement manquante : ${name}`);
+  return v;
+};
+
+export const config = {
+  port: Number(env('PORT', '3000')),
+  host: env('HOST', '0.0.0.0'),
+  databaseUrl: env('DATABASE_URL', 'postgres://openhotline:openhotline@localhost:5432/openhotline'),
+  jwtSecret: env('JWT_SECRET', 'dev-secret-a-changer'),
+  corsOrigin: env('CORS_ORIGIN', 'http://localhost:5173'),
+  internalToken: env('INTERNAL_TOKEN', 'dev-internal-token'),
+  admin: {
+    username: env('ADMIN_USERNAME', 'admin'),
+    password: env('ADMIN_PASSWORD', 'admin'),
+  },
+  ami: {
+    host: env('AMI_HOST', 'localhost'),
+    port: Number(env('AMI_PORT', '5038')),
+    user: env('AMI_USER', 'openhotline'),
+    password: env('AMI_PASSWORD', 'openhotline'),
+  },
+  // Infos SIP transmises au client après connexion
+  sip: {
+    wsUrl: env('SIP_WS_URL', 'ws://localhost:8088/ws'),
+    domain: env('SIP_DOMAIN', 'localhost'),
+  },
+  // Dossier partagé avec Asterisk (generated/pjsip_agents.conf)
+  asteriskGeneratedDir: env('ASTERISK_GENERATED_DIR', './asterisk-generated'),
+  defaultCountryCode: env('DEFAULT_COUNTRY_CODE', '33'),
+  // Partagés avec Asterisk : messages vocaux (écrits par Asterisk) et annonces (écrites par l'API)
+  voicemailDir: env('VOICEMAIL_DIR', './data/voicemail'),
+  greetingsDir: env('GREETINGS_DIR', './data/greetings'),
+  ffmpegPath: env('FFMPEG_PATH', 'ffmpeg'),
+};
