@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { PoolClient } from 'pg';
 import type { AmiClient } from '../ami.js';
 import { syncAgentsToAsterisk } from '../asteriskSync.js';
 import { pool } from '../db.js';
@@ -11,6 +12,29 @@ const RESERVED = new Set(['ovh', 'admin-api', 's']);
 /** Règle commune des mots de passe (création, changement, réactivation). */
 const PASSWORD_ERROR = 'Mot de passe de 8 caractères minimum';
 const validPassword = (v: unknown) => String(v ?? '').length >= 8;
+
+/** Condition SQL « un autre administrateur actif existe » (paramètre $1 = agent concerné). */
+const OTHER_ACTIVE_ADMIN = 'EXISTS (SELECT 1 FROM agents WHERE is_admin AND active AND id <> $1)';
+
+/**
+ * Transaction sous verrou consultatif : deux changements parallèles (désactivation, rétrogradation)
+ * ne peuvent pas retirer ensemble le dernier administrateur actif.
+ */
+async function withAdminLock<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    await db.query('SELECT pg_advisory_xact_lock(41)');
+    const result = await fn(db);
+    await db.query('COMMIT');
+    return result;
+  } catch (e) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    db.release();
+  }
+}
 
 export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClient }) {
   /** Synchro Asterisk après un changement déjà enregistré en base : un échec est signalé (syncError), pas une erreur 500. */
@@ -75,28 +99,43 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       if (id === null) return reply.code(400).send({ error: 'Identifiant invalide' });
       if (id === req.user.id) return reply.code(400).send({ error: 'Impossible de vous supprimer' });
       // Désactivation (et non suppression) pour garder l'historique des appels.
-      // Verrou transactionnel : deux désactivations parallèles ne peuvent pas retirer le dernier administrateur.
-      const db = await pool.connect();
-      let rowCount: number | null;
-      try {
-        await db.query('BEGIN');
-        await db.query('SELECT pg_advisory_xact_lock(41)');
-        ({ rowCount } = await db.query(
-          `UPDATE agents SET active = false WHERE id = $1 AND active
-           AND (NOT is_admin OR EXISTS (SELECT 1 FROM agents WHERE is_admin AND active AND id <> $1))`,
-          [id],
-        ));
-        await db.query('COMMIT');
-      } catch (e) {
-        await db.query('ROLLBACK').catch(() => {});
-        throw e;
-      } finally {
-        db.release();
-      }
+      const rowCount = await withAdminLock(
+        async (db) =>
+          (
+            await db.query(`UPDATE agents SET active = false WHERE id = $1 AND active AND (NOT is_admin OR ${OTHER_ACTIVE_ADMIN})`, [id])
+          ).rowCount,
+      );
       if (!rowCount) return reply.code(404).send({ error: 'Agent introuvable, déjà désactivé ou dernier administrateur' });
       // Coupe immédiatement les connexions temps réel de l'agent désactivé
       realtime.disconnectAgent(id);
       return (await trySync(req.log)) ? { ok: true, syncError: true } : { ok: true };
+    },
+  );
+
+  /** Nomme ou retire un administrateur (jamais soi-même, jamais le dernier administrateur actif). */
+  app.put<{ Params: { id: string }; Body: { is_admin: boolean } }>(
+    '/agents/:id/admin',
+    { preHandler: [app.auth, app.adminOnly] },
+    async (req, reply) => {
+      const id = parseId(req.params.id);
+      if (id === null) return reply.code(400).send({ error: 'Identifiant invalide' });
+      if (typeof req.body?.is_admin !== 'boolean') return reply.code(400).send({ error: 'is_admin booléen requis' });
+      if (id === req.user.id) return reply.code(400).send({ error: 'Impossible de modifier vos propres droits' });
+      const isAdmin = req.body.is_admin;
+      const agent = await withAdminLock(async (db) => {
+        const { rows } = await db.query(
+          `UPDATE agents SET is_admin = $2 WHERE id = $1 AND active AND ($2 OR NOT is_admin OR ${OTHER_ACTIVE_ADMIN})
+           RETURNING id, username, display_name, is_admin`,
+          [id, isAdmin],
+        );
+        if (rows[0]) return rows[0];
+        const { rowCount } = await db.query('SELECT 1 FROM agents WHERE id = $1 AND active', [id]);
+        return rowCount ? 'last' : null;
+      });
+      if (!agent) return reply.code(404).send({ error: 'Agent introuvable ou désactivé' });
+      if (agent === 'last') return reply.code(409).send({ error: 'Il doit rester au moins un administrateur actif' });
+      // Les droits sont relus en base à chaque requête (cf. index.ts) : pas besoin d'invalider les jetons
+      return agent;
     },
   );
 

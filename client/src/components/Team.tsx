@@ -1,4 +1,4 @@
-import { KeyRound, RotateCcw, UserPlus, UserX } from 'lucide-react';
+import { KeyRound, RotateCcw, ShieldCheck, ShieldOff, UserPlus, UserX } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, PASSWORD_MIN_LENGTH, type Agent, type Me } from '../lib/api';
 import { askPassword, confirmDialog, notify, notifyError } from '../lib/dialogs';
@@ -73,6 +73,20 @@ export function Team({ me, agents, busyIds, onChanged, children }: Props) {
     api(`/agents/${a.id}`, { method: 'DELETE' }).then(onChanged).catch(notifyError);
   };
 
+  const toggleAdmin = async (a: Agent) => {
+    const grant = !a.is_admin;
+    const ok = await confirmDialog({
+      title: grant ? `Nommer ${a.display_name} administrateur ?` : `Retirer les droits d'administrateur à ${a.display_name} ?`,
+      message: grant
+        ? 'Il pourra gérer les agents, les lignes et les réglages.'
+        : "Il redeviendra un agent simple ; au moins un administrateur actif doit rester.",
+      confirmLabel: grant ? 'Nommer administrateur' : 'Retirer les droits',
+      danger: !grant,
+    });
+    if (!ok) return;
+    api(`/agents/${a.id}/admin`, { method: 'PUT', body: { is_admin: grant } }).then(onChanged).catch(notifyError);
+  };
+
   return (
     <div className="stack">
       <PageHeader
@@ -109,6 +123,16 @@ export function Team({ me, agents, busyIds, onChanged, children }: Props) {
               <span className={`presence ${p.cls}`}><span className="dot" /> {p.text}</span>
               {(me.is_admin || a.id === me.id) && (
                 <button className="icon-btn" title="Changer le mot de passe" onClick={() => changePassword(a, me.id)}><KeyRound size={18} /></button>
+              )}
+              {me.is_admin && a.id !== me.id && (
+                <button
+                  className="icon-btn"
+                  title={a.is_admin ? "Retirer les droits d'administrateur" : 'Nommer administrateur'}
+                  aria-label={a.is_admin ? `Retirer les droits d'administrateur à ${a.display_name}` : `Nommer ${a.display_name} administrateur`}
+                  onClick={() => toggleAdmin(a)}
+                >
+                  {a.is_admin ? <ShieldOff size={18} /> : <ShieldCheck size={18} />}
+                </button>
               )}
               {me.is_admin && a.id !== me.id && (
                 <button className="icon-btn" title="Désactiver le compte" aria-label={`Désactiver le compte de ${a.display_name}`} onClick={() => remove(a)}><UserX size={18} /></button>
