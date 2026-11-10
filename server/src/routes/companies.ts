@@ -39,10 +39,20 @@ export async function companyRoutes(app: FastifyInstance) {
     };
   };
 
-  const save = async (id: number | null, body: CompanyBody) => {
+  const save = async (id: number | null, body: CompanyBody, isAdmin: boolean) => {
     const db = await pool.connect();
     try {
       await db.query('BEGIN'); // validation et écriture sous le même verrou de hiérarchie
+      if (!isAdmin) {
+        // seuls les administrateurs choisissent les destinataires du rapport : on garde l'existant
+        // FOR UPDATE : une modification concurrente d'un administrateur n'est pas écrasée
+        const cur = id ? (await db.query('SELECT report_emails FROM companies WHERE id = $1 FOR UPDATE', [id])).rows[0] : null;
+        // devenir filiale effacerait les destinataires (validate) : réservé aux administrateurs
+        if (cur?.report_emails?.length && body?.parent_id) {
+          throw new Error('Cette société reçoit des rapports : seul un administrateur peut la rattacher à une société mère');
+        }
+        body = { ...body, report_emails: cur?.report_emails ?? [] };
+      }
       const c = await validate(db, body, id);
       const { rows } = id
         ? await db.query(
@@ -68,7 +78,7 @@ export async function companyRoutes(app: FastifyInstance) {
 
   app.post<{ Body: CompanyBody }>('/companies', async (req, reply) => {
     try {
-      return await save(null, req.body);
+      return await save(null, req.body, req.user.isAdmin);
     } catch (e) {
       return reply.code(400).send({ error: (e as Error).message });
     }
@@ -76,13 +86,13 @@ export async function companyRoutes(app: FastifyInstance) {
 
   app.put<{ Params: { id: string }; Body: CompanyBody }>('/companies/:id', async (req, reply) => {
     try {
-      return (await save(Number(req.params.id), req.body)) ?? reply.code(404).send({ error: 'Société introuvable' });
+      return (await save(Number(req.params.id), req.body, req.user.isAdmin)) ?? reply.code(404).send({ error: 'Société introuvable' });
     } catch (e) {
       return reply.code(400).send({ error: (e as Error).message });
     }
   });
 
-  app.delete<{ Params: { id: string } }>('/companies/:id', async (req, reply) => {
+  app.delete<{ Params: { id: string } }>('/companies/:id', { preHandler: app.adminOnly }, async (req, reply) => {
     const db = await pool.connect();
     try {
       await db.query('BEGIN');
