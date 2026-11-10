@@ -3,6 +3,7 @@ import {
   Inviter,
   Registerer,
   RegistererState,
+  RequestPendingError,
   Session,
   SessionState,
   UserAgent,
@@ -20,6 +21,8 @@ const sipLog = (level: string, category: string, _label: string | undefined, con
   else if (level === 'warn') logger.warn(`SIP ${category} : ${content}`);
   else logger.trace(`SIP ${category} : ${content}`);
 };
+
+const REGISTER_ERROR = 'Inscription à la ligne refusée';
 
 export type PhoneCall = {
   state: 'incoming' | 'calling' | 'active';
@@ -67,10 +70,7 @@ export class Softphone {
         onConnect: () => {
           logger.info('Connecté au serveur téléphonique', { wsUrl: cfg.wsUrl });
           this.backoff.reset();
-          // Après une reconnexion le Registerer peut déjà être « Registered » et ne rien réémettre : on se fie à l'acceptation du REGISTER
-          void this.registerer
-            .register({ requestDelegate: { onAccept: () => this.set({ registered: true }) } })
-            .catch((e) => logger.error('Inscription à la ligne refusée', { error: String(e) }));
+          this.register();
         },
         onDisconnect: (error) => {
           logger.warn('Déconnecté du serveur téléphonique, reconnexion…', { error: error ? String(error) : undefined });
@@ -83,6 +83,8 @@ export class Softphone {
     this.registerer.stateChange.addListener((s) => {
       logger.info(`Ligne : ${s === RegistererState.Registered ? 'connectée (prête à sonner)' : s}`, { agent: cfg.username });
       this.set({ registered: s === RegistererState.Registered });
+      // Inscription perdue (rafraîchissement raté) alors que le WebSocket reste connecté : on réessaie
+      if (s === RegistererState.Unregistered && !this.stopped) this.scheduleReconnect();
     });
   }
 
@@ -96,12 +98,42 @@ export class Softphone {
     }
   }
 
-  /** Nouvelle tentative de connexion avec délai croissant, jusqu'au succès (ou à l'arrêt). */
+  /** Inscription (REGISTER) ; en cas de refus ou d'échec, erreur affichée et nouvelle tentative. */
+  private register() {
+    // Après une reconnexion le Registerer peut déjà être « Registered » et ne rien réémettre : on se fie à l'acceptation du REGISTER
+    const fail = () => {
+      this.set({ error: REGISTER_ERROR });
+      this.scheduleReconnect();
+    };
+    void this.registerer
+      .register({
+        requestDelegate: {
+          onAccept: () => {
+            this.backoff.reset();
+            this.set({ registered: true });
+          },
+          onReject: (res) => {
+            logger.error(REGISTER_ERROR, { code: res.message.statusCode, reason: res.message.reasonPhrase });
+            fail();
+          },
+        },
+      })
+      .catch((e) => {
+        // Un REGISTER est déjà en cours (rafraîchissement interne) : son issue décidera, pas d'erreur à afficher
+        if (e instanceof RequestPendingError) return;
+        logger.error(REGISTER_ERROR, { error: String(e) });
+        fail();
+      });
+  }
+
+  /** Nouvelle tentative (reconnexion ou inscription) avec délai croissant, jusqu'au succès (ou à l'arrêt). */
   private scheduleReconnect() {
     if (this.stopped || this.retryTimer) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
-      if (!this.stopped) this.ua.reconnect().catch(() => this.scheduleReconnect());
+      if (this.stopped) return;
+      if (this.ua.isConnected()) this.register();
+      else this.ua.reconnect().catch(() => this.scheduleReconnect());
     }, this.backoff.next());
   }
 
