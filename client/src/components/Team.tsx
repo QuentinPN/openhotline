@@ -1,6 +1,6 @@
-import { KeyRound, RotateCcw, UserPlus, UserX } from 'lucide-react';
+import { KeyRound, RotateCcw, ShieldOff, UserPlus, UserX } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, PASSWORD_MIN_LENGTH, type Agent, type Me } from '../lib/api';
+import { api, PASSWORD_MIN_LENGTH, resetAgentMfa, type Agent, type Me } from '../lib/api';
 import { askPassword, confirmDialog, notify, notifyError } from '../lib/dialogs';
 import { PageHeader } from './PageHeader';
 
@@ -73,6 +73,17 @@ export function Team({ me, agents, busyIds, onChanged, children }: Props) {
     api(`/agents/${a.id}`, { method: 'DELETE' }).then(onChanged).catch(notifyError);
   };
 
+  const resetMfa = async (a: Agent) => {
+    const ok = await confirmDialog({
+      title: `Réinitialiser la 2FA de ${a.display_name} ?`,
+      message: "Son application d'authentification, ses codes de secours et ses passkeys seront supprimés ; il sera déconnecté.",
+      confirmLabel: 'Réinitialiser',
+      danger: true,
+    });
+    if (!ok) return;
+    resetAgentMfa(a.id).then(() => { notify('2FA réinitialisée.', 'ok'); onChanged(); }).catch(notifyError);
+  };
+
   return (
     <div className="stack">
       <PageHeader
@@ -103,12 +114,15 @@ export function Team({ me, agents, busyIds, onChanged, children }: Props) {
             <li key={a.id} className="list-row">
               <div className="avatar">{a.display_name.slice(0, 1).toUpperCase()}</div>
               <div className="grow">
-                <div className="title">{a.display_name} {a.is_admin && <span className="tag">admin</span>}</div>
+                <div className="title">{a.display_name} {a.is_admin && <span className="tag">admin</span>}{a.mfaEnabled && <span className="tag ok">2FA</span>}</div>
                 <div className="sub">@{a.username}</div>
               </div>
               <span className={`presence ${p.cls}`}><span className="dot" /> {p.text}</span>
               {(me.is_admin || a.id === me.id) && (
                 <button className="icon-btn" title="Changer le mot de passe" onClick={() => changePassword(a, me.id)}><KeyRound size={18} /></button>
+              )}
+              {me.is_admin && a.id !== me.id && a.mfaEnabled && (
+                <button className="icon-btn" title="Réinitialiser la 2FA" aria-label={`Réinitialiser la 2FA de ${a.display_name}`} onClick={() => resetMfa(a)}><ShieldOff size={18} /></button>
               )}
               {me.is_admin && a.id !== me.id && (
                 <button className="icon-btn" title="Désactiver le compte" aria-label={`Désactiver le compte de ${a.display_name}`} onClick={() => remove(a)}><UserX size={18} /></button>

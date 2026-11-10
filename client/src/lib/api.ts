@@ -1,3 +1,4 @@
+import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { confirmDialog } from './dialogs';
 import { canFollowUp } from './followUp';
 import { android } from './native';
@@ -12,7 +13,7 @@ export type Me = { id: number; username: string; display_name: string; is_admin:
 export type SipConfig = { wsUrl: string; domain: string; username: string; password: string };
 export type AuthSession = { token: string; agent: Me; sip: SipConfig };
 
-export type Agent = Me & { online: boolean; status: Presence; wrapUntil?: string | null };
+export type Agent = Me & { online: boolean; status: Presence; wrapUntil?: string | null; mfaEnabled?: boolean };
 export type LineState = { ok: boolean | null; since: string; detail: string };
 export type Presence = 'available' | 'pause';
 
@@ -154,7 +155,8 @@ export function setCallActive(active: boolean) {
   }
 }
 
-export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+/** `keepSession` : un 401 est une erreur de saisie (mauvais code, mot de passe…), pas une session expirée. */
+export async function api<T>(path: string, opts: { method?: string; body?: unknown; keepSession?: boolean } = {}): Promise<T> {
   const res = await fetch(BASE + path, {
     method: opts.method ?? (opts.body ? 'POST' : 'GET'),
     headers: {
@@ -163,7 +165,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  if (res.status === 401 && session) expireSession();
+  if (res.status === 401 && session && !opts.keepSession) expireSession();
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     // Import dynamique : logger.ts dépend de ce module
@@ -172,6 +174,39 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   }
   return data as T;
 }
+
+// --- Connexion (2FA TOTP, passkeys) et sécurité du compte ---
+
+export type LoginResult = AuthSession | { mfaRequired: true; mfaToken: string };
+export type PasskeyInfo = { id: string; name: string; createdAt: string; lastUsedAt: string | null };
+export type SecurityState = { totpEnabled: boolean; recoveryCodesLeft: number; passkeys: PasskeyInfo[] };
+/** Défi WebAuthn : `options` est le JSON à passer à @simplewebauthn/browser */
+export type WebAuthnChallenge<O> = { challengeId: string; options: O };
+
+export const isMfaRequired = (r: LoginResult): r is { mfaRequired: true; mfaToken: string } => 'mfaRequired' in r;
+
+export const login = (username: string, password: string) =>
+  api<LoginResult>('/auth/login', { body: { username, password }, keepSession: true });
+export const loginTotp = (mfaToken: string, code: string) =>
+  api<AuthSession>('/auth/login/totp', { body: { mfaToken, code }, keepSession: true });
+export const passkeyLoginOptions = () =>
+  api<WebAuthnChallenge<PublicKeyCredentialRequestOptionsJSON>>('/auth/passkey/options', { body: {}, keepSession: true });
+export const passkeyLoginVerify = (challengeId: string, response: unknown) =>
+  api<AuthSession>('/auth/passkey/verify', { body: { challengeId, response }, keepSession: true });
+
+export const getSecurity = () => api<SecurityState>('/auth/security');
+export const totpSetup = () => api<{ secret: string; otpauthUrl: string }>('/auth/totp/setup', { body: {} });
+export const totpEnable = (code: string) => api<{ recoveryCodes: string[] }>('/auth/totp/enable', { body: { code } });
+export const totpDisable = (password: string) =>
+  api<{ ok: true }>('/auth/totp/disable', { body: { password }, keepSession: true });
+export const totpRecoveryCodes = (code: string) =>
+  api<{ recoveryCodes: string[] }>('/auth/totp/recovery-codes', { body: { code } });
+export const passkeyRegisterOptions = () =>
+  api<WebAuthnChallenge<PublicKeyCredentialCreationOptionsJSON>>('/auth/passkeys/register/options', { body: {} });
+export const passkeyRegisterVerify = (challengeId: string, name: string, response: unknown) =>
+  api<PasskeyInfo>('/auth/passkeys/register/verify', { body: { challengeId, name, response } });
+export const deletePasskey = (id: string) => api<{ ok: true }>(`/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const resetAgentMfa = (agentId: number) => api<{ ok: true }>(`/agents/${agentId}/mfa`, { method: 'DELETE' });
 
 /** Envoi d'un fichier brut (audio) ; même gestion d'erreur que api(). */
 export async function apiUpload<T>(path: string, blob: Blob): Promise<T> {

@@ -49,4 +49,7 @@ android {
 dependencies {
     implementation("androidx.core:core:1.18.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("androidx.webkit:webkit:1.14.0")                           // WebAuthn dans le WebView
+    implementation("androidx.credentials:credentials:1.5.0")                  // passkeys : repli par CredentialManager
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
 }

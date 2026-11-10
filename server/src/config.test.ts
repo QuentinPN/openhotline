@@ -24,3 +24,9 @@ test('production avec secrets définis ; jeton interne comparé (B04)', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), 'true false');
 });
+
+test('sans WEBAUTHN_RP_ID et avec CORS_ORIGIN non-URL : le démarrage ne plante pas, passkeys désactivées', () => {
+  const r = load({ CORS_ORIGIN: '*', WEBAUTHN_RP_ID: '', JWT_SECRET: 's', INTERNAL_TOKEN: 'a', ADMIN_PASSWORD: 'p' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Passkeys désactivées/);
+});
