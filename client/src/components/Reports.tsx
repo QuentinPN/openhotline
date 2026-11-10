@@ -1,7 +1,9 @@
-import { ArrowLeft, Download, Mail, Printer } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Download, Mail, Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, apiObjectUrl, type Me, type Report, type ReportsOverview } from '../lib/api';
-import { formatDate, formatDuration, formatNumber, plural } from '../lib/format';
+import { activable } from '../lib/a11y';
+import { confirmDialog } from '../lib/dialogs';
+import { formatDate, formatDuration, formatNumber, plural, pluralize } from '../lib/format';
 
 /** Rapports mensuels par société mère : vue d'ensemble du mois, puis rapport détaillé imprimable. */
 export function Reports({ me }: { me: Me }) {
@@ -42,7 +44,13 @@ export function Reports({ me }: { me: Me }) {
   };
 
   const send = async () => {
-    if (!report || !confirm(`Envoyer le rapport de ${report.label} à ${report.group.report_emails.join(', ')} ?`)) return;
+    if (!report) return;
+    const ok = await confirmDialog({
+      title: `Envoyer le rapport de ${report.label} ?`,
+      message: `Destinataires : ${report.group.report_emails.join(', ')}`,
+      confirmLabel: 'Envoyer',
+    });
+    if (!ok) return;
     setStatus('Envoi…');
     try {
       await api(`/reports/${report.group.id}/send?month=${report.month}`, { method: 'POST', body: {} });
@@ -57,13 +65,20 @@ export function Reports({ me }: { me: Me }) {
   const monthPicker = (
     <label className="inline no-print">
       Mois
-      <input type="month" value={month ?? ''} onChange={(e) => e.target.value && setMonth(e.target.value)} style={{ width: 'auto' }} />
+      <input type="month" value={month ?? ''} onChange={(e) => e.target.value && setMonth(e.target.value)} className="auto-width" />
     </label>
   );
 
   // ------------------------------------------------------------------ rapport d'une société mère
   if (groupId) {
     const t = report?.totals;
+    const sendBlocked = !report
+      ? ''
+      : !overview?.smtp
+        ? "l'envoi d'e-mails n'est pas configuré sur le serveur"
+        : report.group.report_emails.length === 0
+          ? 'aucun destinataire dans la fiche de la société mère (Contacts > Sociétés)'
+          : '';
     return (
       <div className="stack report">
         <div className="row wrap no-print">
@@ -88,12 +103,7 @@ export function Reports({ me }: { me: Me }) {
               <button className="btn" onClick={() => window.print()}><Printer size={16} /> Imprimer / PDF</button>
               <button className="btn" onClick={downloadCsv}><Download size={16} /> Excel (CSV)</button>
               {me.is_admin && (
-                <button
-                  className="btn"
-                  onClick={send}
-                  disabled={!overview?.smtp || report.group.report_emails.length === 0}
-                  title={!overview?.smtp ? "L'envoi d'e-mails n'est pas configuré sur le serveur" : report.group.report_emails.length === 0 ? 'Aucun destinataire dans la fiche de la société' : ''}
-                >
+                <button className="btn" onClick={send} disabled={!!sendBlocked} title={sendBlocked}>
                   <Mail size={16} /> Envoyer par e-mail
                 </button>
               )}
@@ -103,9 +113,11 @@ export function Reports({ me }: { me: Me }) {
               </label>
               {status && <span className="small ok-text">{status}</span>}
             </div>
+            {/* La raison est écrite, pas seulement en infobulle */}
+            {me.is_admin && sendBlocked && <p className="muted small flush no-print">Envoi par e-mail impossible : {sendBlocked}.</p>}
 
             <div className="kpis">
-              <div className="kpi"><span>Appels reçus</span><strong>{t.inbound}</strong><small>{plural(t.outbound, 'appel')} passé{t.outbound > 1 ? 's' : ''}</small></div>
+              <div className="kpi"><span>Appels reçus</span><strong>{t.inbound}</strong><small>{plural(t.outbound, 'appel')} {pluralize(t.outbound, 'passé')}</small></div>
               <div className="kpi"><span>Décrochés</span><strong>{t.answered}</strong><small>attente moyenne {formatDuration(t.avg_wait)}</small></div>
               <div className="kpi"><span>Manqués</span><strong>{t.missed}</strong><small>dont {plural(t.voicemails, 'message')} {t.voicemails > 1 ? 'vocaux' : 'vocal'}</small></div>
               <div className="kpi"><span>Temps passé</span><strong>{formatDuration(t.talk_sec)}</strong><small>au téléphone</small></div>
@@ -186,22 +198,22 @@ export function Reports({ me }: { me: Me }) {
       ) : (
         <ul className="list">
           {overview.groups.map((g) => (
-            <li key={g.id} className="list-row clickable" onClick={() => setGroupId(g.id)}>
+            <li key={g.id} className="list-row clickable" {...activable(() => setGroupId(g.id))}>
               <div className="grow">
                 <div className="title">{g.name}</div>
                 <div className="sub">
-                  <span>{g.children_count} filiale{g.children_count > 1 ? 's' : ''}</span>
-                  <span>{plural(g.inbound, 'appel')} reçu{g.inbound > 1 ? 's' : ''} · {g.answered} décroché{g.answered > 1 ? 's' : ''} · {g.missed} manqué{g.missed > 1 ? 's' : ''}</span>
+                  <span>{plural(g.children_count, 'filiale')}</span>
+                  <span>{plural(g.inbound, 'appel')} {pluralize(g.inbound, 'reçu')} · {plural(g.answered, 'décroché')} · {plural(g.missed, 'manqué')}</span>
                 </div>
               </div>
               <span className="small muted nowrap">
                 {g.sent_at ? `Envoyé ${formatDate(g.sent_at)}` : g.report_emails.length ? 'Pas encore envoyé' : 'Aucun destinataire'}
               </span>
+              <ChevronRight size={18} className="muted" aria-hidden />
             </li>
           ))}
         </ul>
       ))}
-      <p className="muted small">Mois affiché : {overview?.label}</p>
     </div>
   );
 }

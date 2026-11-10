@@ -1,8 +1,11 @@
-import { KeyRound, RotateCcw, Trash2, UserPlus } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { api, type Agent, type Me } from '../lib/api';
+import { KeyRound, RotateCcw, UserPlus, UserX } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, PASSWORD_MIN_LENGTH, type Agent, type Me } from '../lib/api';
+import { askPassword, confirmDialog, notify, notifyError } from '../lib/dialogs';
+import { PageHeader } from './PageHeader';
 
-type Props = { me: Me; agents: Agent[]; busyIds: Set<number | null>; onChanged: () => void };
+/** Supervision affichée sous le titre de la page */
+type Props = { me: Me; agents: Agent[]; busyIds: Set<number | null>; onChanged: () => void; children?: ReactNode };
 
 export function presenceLabel(a: Agent, busy: boolean) {
   if (!a.online) return { text: 'Hors ligne', cls: 'off' };
@@ -12,7 +15,17 @@ export function presenceLabel(a: Agent, busy: boolean) {
   return { text: 'Disponible', cls: 'available' };
 }
 
-export function Team({ me, agents, busyIds, onChanged }: Props) {
+/** Nouveau mot de passe : le sien (« Mon compte ») ou celui d'un collègue (administrateur). */
+export async function changePassword(a: Pick<Agent, 'id' | 'display_name'>, meId: number) {
+  const who = a.id === meId ? 'votre compte' : a.display_name;
+  const password = await askPassword({ title: `Nouveau mot de passe pour ${who}` });
+  if (!password) return;
+  api(`/agents/${a.id}/password`, { method: 'PUT', body: { password } })
+    .then(() => notify('Mot de passe modifié.', 'ok'))
+    .catch(notifyError);
+}
+
+export function Team({ me, agents, busyIds, onChanged, children }: Props) {
   const [form, setForm] = useState({ username: '', display_name: '', password: '', is_admin: false });
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
@@ -39,52 +52,46 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
     }
   };
 
-  const changePassword = async (a: Agent) => {
-    const who = a.id === me.id ? 'votre compte' : a.display_name;
-    const password = prompt(`Nouveau mot de passe pour ${who} (8 caractères minimum) :`);
-    if (!password) return;
-    try {
-      await api(`/agents/${a.id}/password`, { method: 'PUT', body: { password } });
-      alert('Mot de passe modifié.');
-    } catch (err) {
-      alert((err as Error).message);
-    }
-  };
-
   const reactivate = async (a: Agent) => {
-    const password = prompt(`Nouveau mot de passe pour réactiver ${a.display_name} (8 caractères minimum) :`);
+    const password = await askPassword({
+      title: `Réactiver le compte de ${a.display_name}`,
+      message: 'Choisissez-lui un nouveau mot de passe, à lui communiquer.',
+      confirmLabel: 'Réactiver',
+    });
     if (!password) return;
-    try {
-      await api(`/agents/${a.id}/reactivate`, { body: { password } });
-      onChanged();
-    } catch (err) {
-      alert((err as Error).message);
-    }
+    api(`/agents/${a.id}/reactivate`, { body: { password } }).then(onChanged).catch(notifyError);
   };
 
   const remove = async (a: Agent) => {
-    if (!confirm(`Désactiver le compte de ${a.display_name} ? Son historique d'appels est conservé.`)) return;
-    await api(`/agents/${a.id}`, { method: 'DELETE' });
-    onChanged();
+    const ok = await confirmDialog({
+      title: `Désactiver le compte de ${a.display_name} ?`,
+      message: "Son historique d'appels est conservé ; le compte pourra être réactivé.",
+      confirmLabel: 'Désactiver',
+      danger: true,
+    });
+    if (!ok) return;
+    api(`/agents/${a.id}`, { method: 'DELETE' }).then(onChanged).catch(notifyError);
   };
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <h1>Équipe</h1>
-        {me.is_admin && (
-          <button className="btn primary" onClick={() => setOpen((v) => !v)}><UserPlus size={16} /> Ajouter un agent</button>
-        )}
-      </div>
+      <PageHeader
+        title="Équipe"
+        actions={me.is_admin && <button className="btn primary" onClick={() => setOpen((v) => !v)}><UserPlus size={16} /> Ajouter un agent</button>}
+      />
+      {children}
 
       {open && (
         <form className="card form-grid" onSubmit={create}>
-          <label>Nom affiché<input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} /></label>
+          <label>Nom affiché<input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} autoFocus /></label>
           <label>Identifiant<input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value.toLowerCase() })} placeholder="ex : alice" /></label>
-          <label>Mot de passe<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="8 caractères minimum" /></label>
+          <label>Mot de passe<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={`${PASSWORD_MIN_LENGTH} caractères minimum`} /></label>
           <label className="check"><input type="checkbox" checked={form.is_admin} onChange={(e) => setForm({ ...form, is_admin: e.target.checked })} /> Administrateur</label>
           {error && <p className="error">{error}</p>}
-          <div className="row end"><button className="btn primary">Créer le compte</button></div>
+          <div className="row end">
+            <button type="button" className="btn ghost" onClick={() => setOpen(false)}>Annuler</button>
+            <button className="btn primary">Créer le compte</button>
+          </div>
           <p className="muted small">Le compte téléphonique est créé automatiquement : l'agent n'a qu'à se connecter.</p>
         </form>
       )}
@@ -101,10 +108,10 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
               </div>
               <span className={`presence ${p.cls}`}><span className="dot" /> {p.text}</span>
               {(me.is_admin || a.id === me.id) && (
-                <button className="icon-btn" title="Changer le mot de passe" onClick={() => changePassword(a)}><KeyRound size={18} /></button>
+                <button className="icon-btn" title="Changer le mot de passe" onClick={() => changePassword(a, me.id)}><KeyRound size={18} /></button>
               )}
               {me.is_admin && a.id !== me.id && (
-                <button className="icon-btn" title="Désactiver" onClick={() => remove(a)}><Trash2 size={18} /></button>
+                <button className="icon-btn" title="Désactiver le compte" aria-label={`Désactiver le compte de ${a.display_name}`} onClick={() => remove(a)}><UserX size={18} /></button>
               )}
             </li>
           );

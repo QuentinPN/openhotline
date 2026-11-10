@@ -1,6 +1,7 @@
 import { Mic, Play, Square, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, apiObjectUrl, apiUpload, type GreetingKind, type HotlineSettings } from '../lib/api';
+import { confirmDialog } from '../lib/dialogs';
 
 type Props = {
   kind: GreetingKind;
@@ -76,9 +77,14 @@ export function GreetingCard({ kind, title, when, suggestion, hasCustom, onChang
   };
 
   const remove = async () => {
-    if (!confirm('Supprimer cette annonce ? Le message standard sera joué à la place.')) return;
-    onChange(await api<HotlineSettings>(`/settings/greetings/${kind}`, { method: 'DELETE' }));
-    setCurrentUrl(null);
+    const ok = await confirmDialog({ title: 'Supprimer cette annonce ?', message: 'Le message standard sera joué à la place.', confirmLabel: 'Supprimer', danger: true });
+    if (!ok) return;
+    try {
+      onChange(await api<HotlineSettings>(`/settings/greetings/${kind}`, { method: 'DELETE' }));
+      setCurrentUrl(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   return (

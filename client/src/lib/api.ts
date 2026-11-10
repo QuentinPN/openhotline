@@ -1,8 +1,12 @@
+import { confirmDialog } from './dialogs';
 import { canFollowUp } from './followUp';
 import { android } from './native';
 
 const BASE =import.meta.env?.VITE_API_URL ?? 'http://localhost:3000';
 const STORAGE_KEY = 'openhotline.session';
+
+/** Longueur minimale d'un mot de passe d'agent (même règle que le serveur) */
+export const PASSWORD_MIN_LENGTH = 8;
 
 export type Me = { id: number; username: string; display_name: string; is_admin: boolean };
 export type SipConfig = { wsUrl: string; domain: string; username: string; password: string };
@@ -264,6 +268,22 @@ export type Report = {
 };
 
 /**
+ * « Je m'en occupe » sur un appel manqué. Si un collègue s'en occupe déjà, propose de reprendre le rappel.
+ * Renvoie false si l'utilisateur renonce.
+ */
+export async function claimCallback(callId: number, question: string, confirmLabel: string): Promise<boolean> {
+  try {
+    await api(`/calls/${callId}/assign`, { body: { assign: true } });
+    return true;
+  } catch (e) {
+    const ok = await confirmDialog({ title: 'Rappel déjà pris en charge', message: `${(e as Error).message}. ${question}`, confirmLabel });
+    if (!ok) return false;
+    await api(`/calls/${callId}/assign`, { body: { assign: true, force: true } });
+    return true;
+  }
+}
+
+/**
  * Rappeler un client qui a appelé : prend le rappel en charge ("je m'en occupe") pour que les
  * collègues le voient. Si quelqu'un d'autre s'en occupe déjà, demande confirmation.
  * Renvoie false si l'utilisateur renonce.
@@ -271,12 +291,6 @@ export type Report = {
 export async function takeCallback(call: Call, myId: number): Promise<boolean> {
   // Seuls les appels entrants manqués et terminés se prennent en charge (même règle que le serveur)
   if (!canFollowUp(call) || call.callback_at || call.assigned_to === myId) return true;
-  try {
-    await api(`/calls/${call.id}/assign`, { body: { assign: true } });
-    return true;
-  } catch (e) {
-    if (!confirm(`${(e as Error).message}. Rappeler quand même (et reprendre ce rappel) ?`)) return false;
-    await api(`/calls/${call.id}/assign`, { body: { assign: true, force: true } }).catch(() => {});
-    return true;
-  }
+  // Si la reprise échoue, on rappelle quand même : le client attend
+  return claimCallback(call.id, 'Rappeler quand même (et reprendre ce rappel) ?', 'Rappeler quand même').catch(() => true);
 }

@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { Modal } from './Modal';
 
 const SHORTCUTS: [string, string][] = [
   ['F9  ou  Entrée', 'Décrocher un appel entrant'],
@@ -12,24 +12,18 @@ const SHORTCUTS: [string, string][] = [
 
 export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label="Raccourcis clavier">
-        <div className="drawer-head">
-          <h2>Raccourcis clavier</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={20} /></button>
-        </div>
-        <dl className="facts shortcuts">
-          {SHORTCUTS.map(([k, label]) => (
-            <div key={label} className="contents">
-              <dt><kbd>{k}</kbd></dt>
-              <dd>{label}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="muted small">
-          Dans l'appli Windows, F9 et F8 fonctionnent même quand OpenHotline est en arrière-plan.
-        </p>
-      </div>
-    </div>
+    <Modal title="Raccourcis clavier" onClose={onClose}>
+      <dl className="facts shortcuts">
+        {SHORTCUTS.map(([k, label]) => (
+          <div key={label} className="contents">
+            <dt><kbd>{k}</kbd></dt>
+            <dd>{label}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="muted small">
+        Dans l'appli Windows, F9 et F8 fonctionnent même quand OpenHotline est en arrière-plan.
+      </p>
+    </Modal>
   );
 }

@@ -1,6 +1,8 @@
 import { Download, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, apiObjectUrl } from '../lib/api';
+import { activable } from '../lib/a11y';
+import { Tabs } from './Tabs';
 
 type LogEntry = { time: string; level: string; msg: string; mod?: string; agent?: string; source?: string; [k: string]: unknown };
 
@@ -11,6 +13,11 @@ const LEVELS = [
   { id: 'warn', label: 'Avertissements' },
   { id: 'error', label: 'Erreurs' },
 ];
+
+const FILES = [
+  { id: 'server', label: 'Serveur' },
+  { id: 'clients', label: 'Applis des agents' },
+] as const;
 
 const fmtTime = (iso: string) =>
   new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -63,16 +70,13 @@ export function LogsViewer() {
         reçu par l'appli, sonnerie affichée, erreurs). Le niveau de détail enregistré se règle dans Réglages.
       </p>
       <div className="toolbar">
-        <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={file === 'server'} className={file === 'server' ? 'active' : ''} onClick={() => setFile('server')}>Serveur</button>
-          <button role="tab" aria-selected={file === 'clients'} className={file === 'clients' ? 'active' : ''} onClick={() => setFile('clients')}>Applis des agents</button>
-        </div>
+        <Tabs options={FILES} value={file} onChange={setFile} label="Journal" />
         <div className="row wrap">
           <select className="select" value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Niveau minimum">
             {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
           </select>
           {file === 'clients' && (
-            <input className="select" value={agent} onChange={(e) => setAgent(e.target.value.trim())} placeholder="Agent (identifiant)" style={{ width: 150 }} />
+            <input value={agent} onChange={(e) => setAgent(e.target.value.trim())} placeholder="Agent (identifiant)" aria-label="Agent" className="select agent-filter" />
           )}
           <label className="search">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher (numéro, agent, linkedid…)" />
@@ -89,7 +93,7 @@ export function LogsViewer() {
           const { time, level: lv, msg, mod, agent: ag, source, ...rest } = e;
           const hasDetails = Object.keys(rest).length > 0;
           return (
-            <div key={i} className={`log-line lv-${lv}`} onClick={() => hasDetails && setOpen(open === i ? null : i)}>
+            <div key={i} className={`log-line lv-${lv}`} {...(hasDetails ? { ...activable(() => setOpen(open === i ? null : i)), 'aria-expanded': open === i } : {})}>
               <span className="log-time">{fmtTime(time)}</span>
               <span className={`log-level lv-${lv}`}>{lv}</span>
               <span className="log-mod">{file === 'clients' ? `${ag ?? '?'} · ${source ?? ''}` : mod ?? ''}</span>

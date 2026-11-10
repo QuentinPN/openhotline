@@ -1,16 +1,18 @@
-import { AlertTriangle, BarChart3, BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
+import { AlertTriangle, BarChart3, BookUser, History, LogOut, Phone, Settings as SettingsIcon, UserRound, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBase, setCallActive, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
+import { notify } from '../lib/dialogs';
 import { formatDate, formatNumber } from '../lib/format';
 import { logger, setClientLogLevel } from '../lib/logger';
 import { android } from '../lib/native';
 import { connectRealtime } from '../lib/realtime';
 import { startRingtone, stopRingtone } from '../lib/ringtone';
 import { Softphone, type PhoneState } from '../lib/softphone';
+import { confirmLeave } from '../lib/unsaved';
+import { AccountDialog } from './AccountDialog';
 import { CallDetailPanel } from './CallDetailPanel';
-import { CallHistory } from './CallHistory';
+import { CallHistory, type CallFilter } from './CallHistory';
 import { Companies } from './Companies';
-import { DownloadLinks } from './DownloadLinks';
 import { ContactForm } from './ContactForm';
 import { Dashboard } from './Dashboard';
 import { Contacts } from './Contacts';
@@ -18,12 +20,30 @@ import { PhonePanel } from './PhonePanel';
 import { Reports } from './Reports';
 import { Supervision } from './Supervision';
 import { LogsViewer } from './LogsViewer';
+import { PageHeader } from './PageHeader';
 import { Settings } from './Settings';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { Team } from './Team';
+import { Tabs } from './Tabs';
 import { TeamStrip } from './TeamStrip';
 
 type View = 'history' | 'contacts' | 'stats' | 'team' | 'settings' | 'phone';
+
+/** Même seuil que la mise en page mobile de styles.css */
+const MOBILE_QUERY = '(max-width: 900px)';
+
+const CONTACTS_TABS = [
+  { id: 'contacts', label: 'Contacts' },
+  { id: 'companies', label: 'Sociétés' },
+] as const;
+const STATS_TABS = [
+  { id: 'dashboard', label: 'Tableau de bord' },
+  { id: 'reports', label: 'Rapports mensuels' },
+] as const;
+const SETTINGS_TABS = [
+  { id: 'settings', label: 'Réglages' },
+  { id: 'logs', label: 'Journaux techniques' },
+] as const;
 
 export function Workspace({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
   const me = session.agent;
@@ -39,6 +59,8 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const [selectedCallId, setSelectedCallId] = useState<number | null>(null);
   const [contactDraft, setContactDraft] = useState<Partial<Contact> | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<CallFilter>('all');
   const [categories, setCategories] = useState<string[]>([]);
   const [contactsTab, setContactsTab] = useState<'contacts' | 'companies'>('contacts');
   const [companyFilter, setCompanyFilter] = useState<number | null>(null);
@@ -59,7 +81,6 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   useEffect(() => setCallActive(!!phone.call), [phone.call]);
 
   // --- Appli Android : le service natif garde le lien avec le serveur pour sonner écran verrouillé
-  const [notice, setNotice] = useState('');
   useEffect(() => {
     if (!android) return;
     api<{ token: string }>('/auth/device-token', { body: {} })
@@ -76,7 +97,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
       logger.info('Prise de l’appel depuis la notification Android', { linkedid });
       api('/calls/claim', { body: { linkedid } }).catch((e) => {
         logger.warn('Prise de l’appel impossible', { linkedid, error: (e as Error).message });
-        setNotice((e as Error).message);
+        notify((e as Error).message);
       });
     };
     claim();
@@ -93,11 +114,30 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     wasInCall.current = inCall;
   }, [inCall]);
 
+  // Mobile : l'écran téléphone s'affiche quand un appel commence (on peut ensuite consulter les autres pages),
+  // et on revient à la page d'avant quand il se termine
+  const viewBeforeCall = useRef<View | null>(null);
   useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(''), 6000);
-    return () => clearTimeout(t);
-  }, [notice]);
+    if (!matchMedia(MOBILE_QUERY).matches) return;
+    if (inCall) {
+      setView((v) => {
+        viewBeforeCall.current = v === 'phone' ? null : v;
+        return 'phone';
+      });
+    } else if (viewBeforeCall.current) {
+      const previous = viewBeforeCall.current;
+      viewBeforeCall.current = null;
+      setView((v) => (v === 'phone' ? previous : v));
+    }
+  }, [inCall]);
+
+  // L'écran téléphone n'existe qu'en mobile : en élargissant la fenêtre (rotation), on revient aux appels
+  useEffect(() => {
+    const mq = matchMedia(MOBILE_QUERY);
+    const onChange = () => !mq.matches && setView((v) => (v === 'phone' ? 'history' : v));
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // --- Données initiales + temps réel
   const loadAgents = useCallback(() => api<Agent[]>('/agents').then(setAgents).catch(() => {}), []);
@@ -195,7 +235,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     api('/presence', { method: 'PUT', body: { status } }).catch((e) => {
       logger.warn('Changement de statut refusé', { status, error: (e as Error).message });
       apply(previous);
-      setNotice(`Statut non modifié : ${(e as Error).message}`);
+      notify(`Statut non modifié : ${(e as Error).message}`);
     });
   };
   const myCall = Object.values(liveCalls).find((c) => c.agent_id === me.id) ?? null;
@@ -206,6 +246,39 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   };
   const addContact = (number?: string | null) => setContactDraft({ phones: number ? [number] : [] });
   const busyAgentIds = new Set(Object.values(liveCalls).filter((c) => c.status === 'answered').map((c) => c.agent_id));
+  // Quitter une page demande confirmation si des modifications n'y sont pas enregistrées (Réglages)
+  const guarded = (action: () => void) => void confirmLeave().then((ok) => ok && action());
+  // Changer de page referme le détail d'appel, qui sinon masque la nouvelle page.
+  // Rester sur la même page ne quitte rien : pas de confirmation (Réglages reste affiché avec ses modifications).
+  const go = (v: View, then?: () => void) => {
+    const open = () => {
+      setView(v);
+      setSelectedCallId(null);
+      then?.();
+    };
+    if (v === view) open();
+    else guarded(open);
+  };
+  const logout = () =>
+    guarded(() => {
+      phoneRef.current?.hangup();
+      android?.onLogout();
+      onLogout();
+    });
+  // Le badge « à rappeler » mène directement à la liste correspondante
+  const openNav = (v: View, e: React.MouseEvent) => {
+    const toCallbacks = v === 'history' && !!(e.target as HTMLElement).closest('.badge');
+    go(v, toCallbacks ? () => setHistoryFilter('callback') : undefined);
+  };
+
+  // Une seule pastille d'état, la cause la plus probable d'abord ; pas de rouge pendant la connexion (état normal au démarrage)
+  const lineStatus = !online
+    ? { cls: 'ko', text: 'Serveur hors ligne' }
+    : phone.error
+      ? { cls: 'ko', text: phone.error }
+      : phone.registered
+        ? { cls: 'ok', text: 'Ligne connectée' }
+        : { cls: '', text: 'Connexion à la ligne…' };
 
   const nav: { id: View; label: string; icon: typeof History; badge?: number }[] = [
     { id: 'history', label: 'Appels', icon: History, badge: stats?.to_callback },
@@ -214,28 +287,36 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     { id: 'team', label: 'Équipe', icon: Users },
     { id: 'settings', label: 'Réglages', icon: SettingsIcon },
   ];
+  const phoneTab = { id: 'phone' as View, label: 'Téléphone', icon: Phone, badge: undefined };
+
+  // Titre de l'onglet : page affichée et rappels en attente ; pendant la sonnerie, le titre 📞 a la priorité
+  const pageLabel = [...nav, phoneTab].find((n) => n.id === view)?.label;
+  const toCallBack = stats?.to_callback ?? 0;
+  useEffect(() => {
+    if (incoming) return;
+    document.title = `${toCallBack ? `(${toCallBack}) ` : ''}${pageLabel} – OpenHotline`;
+  }, [pageLabel, toCallBack, incoming]);
 
   return (
-    <div className={`app ${view === 'phone' || phone.call ? 'show-phone' : ''}`}>
+    <div className={`app ${view === 'phone' || incoming ? 'show-phone' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
           <img src="/icon.svg" alt="" width={28} height={28} /> OpenHotline
         </div>
         <nav>
           {nav.map((n) => (
-            <button key={n.id} className={`nav-item ${view === n.id ? 'active' : ''}`} onClick={() => setView(n.id)}>
+            <button key={n.id} className={`nav-item ${view === n.id ? 'active' : ''}`} onClick={(e) => openNav(n.id, e)}>
               <n.icon size={18} /> {n.label}
-              {!!n.badge && <span className="badge">{n.badge}</span>}
+              {!!n.badge && <span className="badge" title="Voir les appels à rappeler">{n.badge}</span>}
             </button>
           ))}
         </nav>
-        <DownloadLinks />
         <div className="sidebar-foot">
-          <div className="me">
+          <button className="me" onClick={() => setShowAccount(true)} title="Mon compte">
             <strong>{me.display_name}</strong>
             <span className="muted small">@{me.username}</span>
-          </div>
-          <button className="icon-btn" title="Se déconnecter" onClick={() => { phoneRef.current?.hangup(); android?.onLogout(); onLogout(); }}>
+          </button>
+          <button className="icon-btn" title="Se déconnecter" onClick={logout}>
             <LogOut size={18} />
           </button>
         </div>
@@ -261,21 +342,31 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             </button>
           </div>
           <div className="status-chips">
-            <span className={`chip ${phone.registered ? 'ok' : 'ko'}`}>
-              <span className="dot" /> {phone.registered ? 'Ligne connectée' : 'Connexion à la ligne…'}
+            <span className={`chip ${lineStatus.cls}`} role={lineStatus.cls === 'ko' ? 'alert' : undefined}>
+              <span className="dot" /> {lineStatus.text}
             </span>
-            {phone.error && <span className="chip ko" role="alert">{phone.error}</span>}
-            {!online && <span className="chip ko"><span className="dot" /> Serveur hors ligne</span>}
-            {notice && <span className="chip ko" role="status">{notice}</span>}
-            <button className="icon-btn" title="Raccourcis clavier (?)" onClick={openShortcuts}><Keyboard size={18} /></button>
+            {/* Sur mobile, la barre latérale (et « Mon compte ») est masquée */}
+            <button className="only-mobile mobile-me link" onClick={() => setShowAccount(true)} aria-label="Mon compte">
+              <UserRound size={18} /> {me.display_name}
+            </button>
           </div>
         </header>
+
+        {phone.call && view !== 'phone' && (
+          <button className="call-bar" onClick={() => go('phone')}>
+            <Phone size={16} />
+            {phone.call.state === 'active' ? 'En communication' : 'Appel en cours'} · {phone.call.displayName || formatNumber(phone.call.number)}
+            <span className="call-bar-back">Revenir à l'appel</span>
+          </button>
+        )}
 
         <div className="view">
           {view === 'history' && (
             <CallHistory
               lastCallEvent={lastCallEvent}
               stats={stats}
+              filter={historyFilter}
+              onFilter={setHistoryFilter}
               selectedId={selectedCallId}
               onSelect={setSelectedCallId}
               onCallBack={callBack}
@@ -286,22 +377,17 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           )}
           {view === 'stats' && (
             <div className="stack">
-              <div className="tabs no-print" role="tablist">
-                <button role="tab" aria-selected={statsTab === 'dashboard'} className={statsTab === 'dashboard' ? 'active' : ''} onClick={() => setStatsTab('dashboard')}>Tableau de bord</button>
-                <button role="tab" aria-selected={statsTab === 'reports'} className={statsTab === 'reports' ? 'active' : ''} onClick={() => setStatsTab('reports')}>Rapports mensuels</button>
-              </div>
+              <PageHeader title="Statistiques" className="no-print">
+                <Tabs variant="subnav" options={STATS_TABS} value={statsTab} onChange={setStatsTab} label="Statistiques" />
+              </PageHeader>
               {statsTab === 'dashboard' ? <Dashboard /> : <Reports me={me} />}
             </div>
           )}
           {view === 'contacts' && (
             <div className="stack">
-              <div className="page-head">
-                <h1>{contactsTab === 'contacts' ? 'Contacts' : 'Sociétés'}</h1>
-                <div className="tabs" role="tablist">
-                  <button role="tab" aria-selected={contactsTab === 'contacts'} className={contactsTab === 'contacts' ? 'active' : ''} onClick={() => setContactsTab('contacts')}>Contacts</button>
-                  <button role="tab" aria-selected={contactsTab === 'companies'} className={contactsTab === 'companies' ? 'active' : ''} onClick={() => setContactsTab('companies')}>Sociétés</button>
-                </div>
-              </div>
+              <PageHeader title="Contacts">
+                <Tabs variant="subnav" options={CONTACTS_TABS} value={contactsTab} onChange={setContactsTab} label="Carnet" />
+              </PageHeader>
               {contactsTab === 'contacts' ? (
                 <Contacts
                   version={contactsVersion}
@@ -326,20 +412,18 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           )}
           {view === 'settings' && (
             <div className="stack">
-              {me.is_admin && (
-                <div className="tabs" role="tablist">
-                  <button role="tab" aria-selected={settingsTab === 'settings'} className={settingsTab === 'settings' ? 'active' : ''} onClick={() => setSettingsTab('settings')}>Réglages</button>
-                  <button role="tab" aria-selected={settingsTab === 'logs'} className={settingsTab === 'logs' ? 'active' : ''} onClick={() => setSettingsTab('logs')}>Journaux techniques</button>
-                </div>
-              )}
+              <PageHeader title="Réglages">
+                {me.is_admin && (
+                  <Tabs variant="subnav" options={SETTINGS_TABS} value={settingsTab} onChange={(t) => t !== settingsTab && guarded(() => setSettingsTab(t))} label="Réglages" />
+                )}
+              </PageHeader>
               {settingsTab === 'logs' && me.is_admin ? <LogsViewer /> : <Settings isAdmin={me.is_admin} />}
             </div>
           )}
           {view === 'team' && (
-            <div className="stack">
-              <Supervision liveCalls={Object.values(liveCalls)} agents={agents} />
-              <Team me={me} agents={agents} busyIds={busyAgentIds} onChanged={loadAgents} />
-            </div>
+            <Team me={me} agents={agents} busyIds={busyAgentIds} onChanged={loadAgents}>
+              <Supervision liveCalls={Object.values(liveCalls)} agents={agents} meId={me.id} />
+            </Team>
           )}
         </div>
 
@@ -372,15 +456,17 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
       </section>
 
       <nav className="tabbar">
-        {[...nav, { id: 'phone' as View, label: 'Téléphone', icon: Phone }].map((n) => (
-          <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => setView(n.id)}>
+        {[...nav, phoneTab].map((n) => (
+          <button key={n.id} className={view === n.id ? 'active' : ''} onClick={(e) => openNav(n.id, e)}>
             <n.icon size={20} />
             <span>{n.label}</span>
+            {!!n.badge && <span className="badge">{n.badge}</span>}
           </button>
         ))}
       </nav>
 
       {showShortcuts && <ShortcutsHelp onClose={() => setShowShortcuts(false)} />}
+      {showAccount && <AccountDialog me={me} onClose={() => setShowAccount(false)} onLogout={logout} />}
       {contactDraft && (
         <ContactForm initial={contactDraft} onClose={() => setContactDraft(null)} onSaved={() => setContactDraft(null)} />
       )}

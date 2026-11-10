@@ -1,24 +1,45 @@
 import { Hand, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Search, StickyNote, UserPlus, Voicemail } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, type Call, type Me, type Stats } from '../lib/api';
+import { api, claimCallback, type Call, type Me, type Stats } from '../lib/api';
+import { activable } from '../lib/a11y';
 import { callContactLabel } from '../lib/callerLabel';
+import { notifyError } from '../lib/dialogs';
 import { canFollowUp } from '../lib/followUp';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
+import { LoadError } from './LoadError';
+import { PageHeader } from './PageHeader';
+import { Tabs } from './Tabs';
 
-type Filter = 'all' | 'callback' | 'mine' | 'voicemail' | 'missed' | 'inbound' | 'outbound';
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'Tous' },
+export type CallFilter = 'all' | 'callback' | 'mine' | 'voicemail' | 'missed' | 'inbound' | 'outbound';
+type Filter = CallFilter;
+// Deux groupes : ce qui reste à traiter, puis la consultation de l'historique
+const TODO_FILTERS = [
   { id: 'callback', label: 'À rappeler' },
   { id: 'mine', label: 'Mes rappels' },
   { id: 'voicemail', label: 'Messages vocaux' },
+] as const;
+const HISTORY_FILTERS = [
+  { id: 'all', label: 'Tous' },
   { id: 'missed', label: 'Manqués' },
   { id: 'inbound', label: 'Entrants' },
   { id: 'outbound', label: 'Sortants' },
-];
+] as const;
+
+const EMPTY: Record<Filter, string> = {
+  all: 'Aucun appel.',
+  callback: 'Aucun appel à rappeler.',
+  mine: "Vous n'avez aucun rappel en cours.",
+  voicemail: 'Aucun message vocal.',
+  missed: 'Aucun appel manqué.',
+  inbound: 'Aucun appel entrant.',
+  outbound: 'Aucun appel sortant.',
+};
 
 type Props = {
   lastCallEvent: Call | null;
   stats: Stats | null;
+  filter: Filter;
+  onFilter: (f: Filter) => void;
   selectedId: number | null;
   onSelect: (id: number) => void;
   onCallBack: (c: Call) => void;
@@ -65,13 +86,13 @@ function matches(c: Call, f: Filter, me: Me, category: string) {
   return true;
 }
 
-export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCallBack, onAddContact, me, categories }: Props) {
-  const [filter, setFilter] = useState<Filter>('all');
+export function CallHistory({ lastCallEvent, stats, filter, onFilter, selectedId, onSelect, onCallBack, onAddContact, me, categories }: Props) {
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('');
   const [calls, setCalls] = useState<Call[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState('');
 
   const load = async (before?: string) => {
     setLoading(true);
@@ -80,6 +101,9 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
       const rows = await api<Call[]>(`/calls?${params}`);
       setCalls((prev) => (before ? [...prev, ...rows] : rows));
       setHasMore(rows.length === 50);
+      setError('');
+    } catch (e) {
+      setError(`Impossible de charger les appels : ${(e as Error).message}`);
     } finally {
       setLoading(false);
     }
@@ -104,26 +128,29 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <h1>Appels</h1>
-        {stats && (
+      <PageHeader
+        title="Appels"
+        actions={stats && (
           <div className="stats">
             <div><strong>{stats.inbound}</strong><span>reçus aujourd'hui</span></div>
             <div><strong>{stats.answered}</strong><span>décrochés</span></div>
-            <div><strong>{stats.voicemails}</strong><span>messages vocaux</span></div>
-            <div className={stats.to_callback ? 'warn' : ''}><strong>{stats.to_callback}</strong><span>à rappeler</span></div>
+            {/* Les compteurs « à traiter » ouvrent la liste correspondante */}
+            <button className={filter === 'voicemail' ? 'active' : ''} onClick={() => onFilter('voicemail')}>
+              <strong>{stats.voicemails}</strong><span>messages vocaux</span>
+            </button>
+            <button className={`${stats.to_callback ? 'warn' : ''} ${filter === 'callback' ? 'active' : ''}`} onClick={() => onFilter('callback')}>
+              <strong>{stats.to_callback}</strong><span>à rappeler</span>
+            </button>
             <div><strong>{formatDuration(stats.avg_wait)}</strong><span>attente moy.</span></div>
           </div>
         )}
-      </div>
+      />
 
       <div className="toolbar">
-        <div className="tabs" role="tablist">
-          {FILTERS.map((f) => (
-            <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
-              {f.label}
-            </button>
-          ))}
+        <div className="row wrap">
+          <Tabs options={TODO_FILTERS} value={filter} onChange={onFilter} label="À traiter" />
+          <span className="toolbar-sep" aria-hidden />
+          <Tabs options={HISTORY_FILTERS} value={filter} onChange={onFilter} label="Historique" />
         </div>
         <div className="row wrap">
           {categories.length > 0 && (
@@ -139,9 +166,11 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
         </div>
       </div>
 
+      {error && <LoadError error={error} onRetry={() => void load()} />}
+      {loading && calls.length === 0 && !error && <p className="muted">Chargement…</p>}
       <ul className="list">
         {calls.map((c) => (
-          <li key={c.id} className={`list-row clickable ${selectedId === c.id ? 'selected' : ''} ${c.status === 'missed' && !c.callback_at ? 'attention' : ''}`} onClick={() => onSelect(c.id)}>
+          <li key={c.id} className={`list-row clickable ${selectedId === c.id ? 'selected' : ''} ${c.status === 'missed' && !c.callback_at ? 'attention' : ''}`} {...activable(() => onSelect(c.id))}>
             <CallIcon call={c} />
             <div className="grow">
               <div className="title">
@@ -152,6 +181,8 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
                 {callContactLabel(c) && <>{formatNumber(c.number)} · </>}
                 {callSummary(c)}
                 {c.category && <span className="tag">{c.category}</span>}
+                {/* Sur mobile, la colonne de date est masquée faute de place : l'heure passe ici */}
+                <span className="only-mobile">{formatDate(c.started_at)}</span>
               </div>
             </div>
             {c.notes_count > 0 && (
@@ -161,8 +192,8 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
             )}
             <span className="muted small nowrap">{formatDate(c.started_at)}</span>
             <div className="row-actions" onClick={(e) => e.stopPropagation()}>
-              {canFollowUp(c) && !c.callback_at && !c.assigned_to && (
-                <button className="icon-btn" title="Je m'en occupe" onClick={() => api(`/calls/${c.id}/assign`, { body: { assign: true } }).catch((e) => alert((e as Error).message))}>
+              {canFollowUp(c) && c.number && !c.callback_at && !c.assigned_to && (
+                <button className="icon-btn" title="Je m'en occupe" onClick={() => void claimCallback(c.id, 'Reprendre ce rappel ?', 'Reprendre').catch(notifyError)}>
                   <Hand size={18} />
                 </button>
               )}
@@ -180,7 +211,9 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
           </li>
         ))}
       </ul>
-      {!loading && calls.length === 0 && <p className="empty">Aucun appel.</p>}
+      {!loading && !error && calls.length === 0 && (
+        <p className="empty">{q ? `Aucun appel ne correspond à « ${q} ».` : `${EMPTY[filter]}${category ? ` (motif « ${category} »)` : ''}`}</p>
+      )}
       {hasMore && (
         <button className="btn ghost center" disabled={loading} onClick={() => load(calls[calls.length - 1]?.started_at)}>
           Afficher plus

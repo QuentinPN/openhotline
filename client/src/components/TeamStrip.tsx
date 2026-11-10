@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Agent, Call } from '../lib/api';
-import { formatClock, formatNumber } from '../lib/format';
+import { formatClock, formatNumber, plural } from '../lib/format';
 import { presenceLabel } from './Team';
 
 type Props = { meId: number; agents: Agent[]; liveCalls: Call[] };
@@ -25,7 +25,7 @@ export function TeamStrip({ meId, agents, liveCalls }: Props) {
   if (!rows.length) return null;
   return (
     <section className="team-strip">
-      <h3>Collègues <span className="muted small">· {free} disponible{free > 1 ? 's' : ''}</span></h3>
+      <h3>Collègues <span className="muted small">· {plural(free, 'disponible')}</span></h3>
       <ul>
         {rows.map(({ a, call, p }) => (
           <li key={a.id} className={p.cls}>

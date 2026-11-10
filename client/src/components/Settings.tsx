@@ -1,9 +1,12 @@
 import { CalendarPlus, Plus, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { api, type HotlineSettings, type Range, type Weekday } from '../lib/api';
 import { formatDay } from '../lib/format';
 import { frenchHolidays } from '../lib/holidays';
+import { setUnsaved } from '../lib/unsaved';
 import { GreetingCard } from './GreetingCard';
+import { LoadError } from './LoadError';
+import { Tabs } from './Tabs';
 
 const DAYS: [Weekday, string][] = [
   ['1', 'Lundi'],
@@ -21,6 +24,36 @@ const MODES: { id: HotlineSettings['mode']; label: string }[] = [
   { id: 'closed', label: 'Forcer fermée' },
 ];
 
+const SECTIONS = {
+  opening: 'Ouverture de la hotline',
+  hours: "Horaires d'ouverture",
+  closures: 'Jours de fermeture',
+  missed: 'Appels non décrochés',
+  queue: "File d'attente",
+  wrapup: 'Après chaque appel',
+  alert: 'Alerte si la ligne est coupée',
+  logs: 'Journaux techniques',
+  retention: 'Conservation des données (RGPD)',
+  reports: 'Rapports mensuels',
+  categories: "Motifs d'appel",
+  greetings: 'Annonces vocales',
+} as const;
+type SectionId = keyof typeof SECTIONS;
+const sectionAnchor = (id: SectionId) => `reglage-${id}`;
+
+/** Carte de réglage, retrouvable depuis le sommaire. */
+function Section({ id, children }: { id: SectionId; children: ReactNode }) {
+  return (
+    <section id={sectionAnchor(id)} className="card stack">
+      <h2>{SECTIONS[id]}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** Jours de fermeture à partir d'aujourd'hui. */
+const upcomingDates = (dates: string[]) => dates.filter((d) => d >= new Date().toISOString().slice(0, 10));
+
 const fullDay = (d: string) => formatDay(d, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
 
 /** Résumé lisible des horaires, réutilisé dans le texte d'annonce suggéré. */
@@ -33,6 +66,41 @@ function hoursSummary(s: HotlineSettings) {
   return 'aux horaires indiqués sur notre site';
 }
 
+/** Ce qu'un agent non administrateur a besoin de savoir, sans formulaire désactivé. */
+function SettingsSummary({ s }: { s: HotlineSettings }) {
+  const upcoming = upcomingDates(s.closedDates);
+  return (
+    <div className="stack settings">
+      <p className="muted">Seul un administrateur peut modifier ces réglages.</p>
+      <Section id="opening">
+        <p className="readonly-line">
+          {MODES.find((m) => m.id === s.mode)?.label} · hotline {s.openNow ? 'ouverte' : 'fermée'} en ce moment
+        </p>
+      </Section>
+      <Section id="hours">
+        <dl className="facts">
+          {DAYS.map(([d, label]) => (
+            <Fragment key={d}>
+              <dt>{label}</dt>
+              <dd>{s.week[d].length ? s.week[d].map((r) => `${r.from} – ${r.to}`).join(', ') : 'Fermé'}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      </Section>
+      <Section id="closures">
+        {upcoming.length === 0 ? <p className="muted small">Aucune fermeture à venir.</p> : (
+          <ul className="chips readonly">{upcoming.map((d) => <li key={d}>{fullDay(d)}</li>)}</ul>
+        )}
+      </Section>
+      <Section id="categories">
+        {s.categories.length === 0 ? <p className="muted small">Aucun motif.</p> : (
+          <ul className="chips readonly">{s.categories.map((c) => <li key={c}>{c}</li>)}</ul>
+        )}
+      </Section>
+    </div>
+  );
+}
+
 export function Settings({ isAdmin }: { isAdmin: boolean }) {
   const [saved, setSaved] = useState<HotlineSettings | null>(null);
   const [s, setS] = useState<HotlineSettings | null>(null);
@@ -40,17 +108,34 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
   const [newCategory, setNewCategory] = useState('');
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+  const [loadError, setLoadError] = useState('');
 
+  const load = () =>
+    api<HotlineSettings>('/settings')
+      .then((x) => {
+        setSaved(x);
+        setS(x);
+        setLoadError('');
+      })
+      .catch((e) => setLoadError(`Impossible de charger les réglages : ${(e as Error).message}`));
+  useEffect(() => void load(), []);
+
+  const dirty = !!s && !!saved && JSON.stringify({ ...s, greetings: 0, openNow: 0 }) !== JSON.stringify({ ...saved, greetings: 0, openNow: 0 });
+  // Modifications non enregistrées : confirmation avant de changer de page, et avant de fermer l'onglet
   useEffect(() => {
-    api<HotlineSettings>('/settings').then((x) => {
-      setSaved(x);
-      setS(x);
-    });
-  }, []);
+    setUnsaved(dirty ? 'Les modifications des réglages seront perdues.' : null);
+    if (!dirty) return;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      setUnsaved(null);
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [dirty]);
 
-  if (!s || !saved) return <p className="muted">Chargement…</p>;
+  if (!s || !saved) return loadError ? <LoadError error={loadError} onRetry={() => void load()} /> : <p className="muted">Chargement…</p>;
+  if (!isAdmin) return <SettingsSummary s={saved} />;
 
-  const dirty = JSON.stringify({ ...s, greetings: 0, openNow: 0 }) !== JSON.stringify({ ...saved, greetings: 0, openNow: 0 });
   const update = (patch: Partial<HotlineSettings>) => {
     setS({ ...s, ...patch });
     setStatus('');
@@ -58,7 +143,7 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
   const setDay = (d: Weekday, ranges: Range[]) => update({ week: { ...s.week, [d]: ranges } });
   const addDates = (dates: string[]) => update({ closedDates: [...new Set([...s.closedDates, ...dates])].sort() });
   const year = new Date().getFullYear();
-  const upcoming = s.closedDates.filter((d) => d >= new Date().toISOString().slice(0, 10));
+  const upcoming = upcomingDates(s.closedDates);
 
   const save = async () => {
     setError('');
@@ -85,33 +170,28 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="stack settings">
-      <div className="page-head">
-        <h1>Réglages</h1>
-        <span className={`status-pill ${saved.openNow ? 'open' : 'closed'}`}>
-          <span className="dot" /> Hotline {saved.openNow ? 'ouverte' : 'fermée'} en ce moment
-        </span>
-      </div>
-      {!isAdmin && <p className="muted">Seul un administrateur peut modifier ces réglages.</p>}
+      <span className={`status-pill ${saved.openNow ? 'open' : 'closed'}`}>
+        <span className="dot" /> Hotline {saved.openNow ? 'ouverte' : 'fermée'} en ce moment
+      </span>
+      <nav className="settings-toc" aria-label="Sommaire des réglages">
+        {(Object.keys(SECTIONS) as SectionId[]).map((id) => (
+          <button key={id} className="link small" onClick={() => document.getElementById(sectionAnchor(id))?.scrollIntoView({ behavior: 'smooth' })}>
+            {SECTIONS[id]}
+          </button>
+        ))}
+      </nav>
 
-      <fieldset disabled={!isAdmin} className="stack">
-        <section className="card stack">
-          <h2>Ouverture de la hotline</h2>
-          <div className="tabs" role="radiogroup" aria-label="Mode d'ouverture">
-            {MODES.map((m) => (
-              <button key={m.id} role="radio" aria-checked={s.mode === m.id} className={s.mode === m.id ? 'active' : ''} onClick={() => update({ mode: m.id })}>
-                {m.label}
-              </button>
-            ))}
-          </div>
+      <div className="stack">
+        <Section id="opening">
+          <Tabs kind="radio" options={MODES} value={s.mode} onChange={(mode) => update({ mode })} label="Mode d'ouverture" />
           <p className="muted small">
             {s.mode === 'auto' && 'Les appels sonnent pendant les horaires ci-dessous, sauf les jours de fermeture.'}
             {s.mode === 'open' && 'Les appels sonnent tout le temps, quels que soient les horaires (pratique pour une astreinte).'}
             {s.mode === 'closed' && 'Personne ne sonne : les appelants entendent l’annonce « hors horaires » (pratique pour une fermeture imprévue).'}
           </p>
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>Horaires d'ouverture</h2>
+        <Section id="hours">
           <div className="week">
             {DAYS.map(([d, label]) => {
               const ranges = s.week[d];
@@ -145,15 +225,14 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
               );
             })}
           </div>
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>Jours de fermeture</h2>
+        <Section id="closures">
           <p className="muted small">Jours fériés, ponts, congés… La hotline est fermée toute la journée.</p>
           <div className="row wrap">
             <button className="btn" onClick={() => addDates(frenchHolidays(year))}><CalendarPlus size={16} /> Fériés {year}</button>
             <button className="btn" onClick={() => addDates(frenchHolidays(year + 1))}><CalendarPlus size={16} /> Fériés {year + 1}</button>
-            <input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} aria-label="Ajouter une date" style={{ width: 'auto' }} />
+            <input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} aria-label="Ajouter une date" className="auto-width" />
             <button className="btn" disabled={!newDate} onClick={() => { addDates([newDate]); setNewDate(''); }}>Ajouter</button>
           </div>
           {upcoming.length === 0 ? (
@@ -168,10 +247,9 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
               ))}
             </ul>
           )}
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>Appels non décrochés</h2>
+        <Section id="missed">
           <label className="inline">
             Faire sonner les agents pendant
             <input type="number" min={10} max={120} value={s.ringSeconds} onChange={(e) => update({ ringSeconds: Number(e.target.value) })} />
@@ -181,10 +259,9 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
             <input type="checkbox" checked={s.voicemail} onChange={(e) => update({ voicemail: e.target.checked })} />
             Proposer de laisser un message vocal (écoutable dans l'historique des appels)
           </label>
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>File d'attente</h2>
+        <Section id="queue">
           <p className="muted small">
             Quand tous les agents disponibles sont déjà en ligne, l'appelant entend l'annonce d'attente puis de la musique, et
             les agents sonnent dès que l'un d'eux se libère. Au-delà de la durée maximale, il passe à la messagerie.
@@ -200,19 +277,17 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
               secondes
             </label>
           )}
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>Après chaque appel</h2>
+        <Section id="wrapup">
           <label className="inline">
             L'agent ne sonne pas pendant
             <input type="number" min={0} max={120} step={5} value={s.wrapUpSeconds} onChange={(e) => update({ wrapUpSeconds: Number(e.target.value) })} />
             secondes, le temps de finir sa note (0 = sonne tout de suite)
           </label>
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>Alerte si la ligne est coupée</h2>
+        <Section id="alert">
           <label>
             Prévenir par e-mail <span className="muted small">(une adresse par ligne)</span>
             <textarea
@@ -226,10 +301,9 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
             Si la ligne OVH reste déconnectée plus de 3 minutes, ces adresses reçoivent une alerte, puis un message quand elle est rétablie.
             Un bandeau rouge s'affiche aussi pour tous les agents.
           </p>
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>Journaux techniques</h2>
+        <Section id="logs">
           <label className="inline">
             Niveau de détail enregistré (serveur et applis)
             <select className="select" value={s.logLevel} onChange={(e) => update({ logLevel: e.target.value as HotlineSettings['logLevel'] })}>
@@ -242,10 +316,9 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
             Repassez en « Normal » une fois le problème compris. Fichiers sur le serveur : /var/log/openhotline (30 jours),
             consultables dans l'onglet Journaux techniques.
           </p>
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>Conservation des données (RGPD)</h2>
+        <Section id="retention">
           <label className="check">
             <input type="checkbox" checked={s.retentionEnabled} onChange={(e) => update({ retentionEnabled: e.target.checked })} />
             Effacer automatiquement les anciennes données
@@ -267,10 +340,9 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
               ? "0 = conserver indéfiniment. L'effacement a lieu chaque nuit ; les contacts et sociétés ne sont pas concernés."
               : 'Désactivé : tout est conservé. Pensez à définir une durée de conservation conforme au RGPD.'}
           </p>
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>Rapports mensuels</h2>
+        <Section id="reports">
           <label className="check">
             <input type="checkbox" checked={s.reportsAuto} onChange={(e) => update({ reportsAuto: e.target.checked })} />
             Envoyer automatiquement, le 1er de chaque mois, le rapport du mois écoulé à chaque société mère
@@ -279,10 +351,9 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
             Destinataires : dans la fiche de chaque société mère (Contacts &gt; Sociétés). Les notes internes ne sont jamais envoyées.
             {!saved.smtp && <strong> L'envoi d'e-mails n'est pas encore configuré sur le serveur (paramètres SMTP, voir le guide de mise en service).</strong>}
           </p>
-        </section>
+        </Section>
 
-        <section className="card stack">
-          <h2>Motifs d'appel</h2>
+        <Section id="categories">
           <p className="muted small">Proposés aux agents pendant l'appel, puis utilisés dans les statistiques.</p>
           <ul className="chips">
             {s.categories.map((c) => (
@@ -301,27 +372,25 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
               setNewCategory('');
             }}
           >
-            <input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="Nouveau motif" maxLength={40} style={{ width: 'auto', flex: 1 }} />
+            <input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="Nouveau motif" maxLength={40} className="grow" />
             <button className="btn" disabled={!newCategory.trim()}><Plus size={16} /> Ajouter</button>
           </form>
-        </section>
-      </fieldset>
+        </Section>
+      </div>
 
-      {isAdmin && (
-        <div className="save-bar">
-          {error && <span className="error">{error}</span>}
-          {status && !dirty && <span className="small ok-text">{status}</span>}
-          {dirty && <span className="small muted">Modifications non enregistrées</span>}
-          <button className="btn ghost" disabled={!dirty} onClick={() => setS(saved)}>Annuler</button>
-          <button className="btn primary" disabled={!dirty} onClick={save}>Enregistrer</button>
-        </div>
-      )}
+      <div className="save-bar">
+        {error && <span className="error">{error}</span>}
+        {status && !dirty && <span className="small ok-text">{status}</span>}
+        {dirty && <span className="small muted">Modifications non enregistrées</span>}
+        <button className="btn ghost" disabled={!dirty} onClick={() => setS(saved)}>Annuler</button>
+        <button className="btn primary" disabled={!dirty} onClick={save}>Enregistrer</button>
+      </div>
 
-      <fieldset disabled={!isAdmin} className="card stack">
-        <h2>Annonces vocales</h2>
+      <Section id="greetings">
         <p className="muted small">
           Enregistrez-les directement au micro (ou importez un MP3/WAV). Tant qu'aucune annonce n'est enregistrée, un message
-          standard est joué.
+          standard est joué. <strong>Chaque annonce est enregistrée dès que vous la validez</strong>, sans passer par le bouton
+          Enregistrer ci-dessus.
         </p>
         <GreetingCard
           kind="closed"
@@ -347,7 +416,7 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
           hasCustom={saved.greetings.queue}
           onChange={onGreetingChange}
         />
-      </fieldset>
+      </Section>
     </div>
   );
 }
