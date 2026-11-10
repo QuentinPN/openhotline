@@ -8,6 +8,8 @@ import android.content.Intent;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        AppLog.init(context);
+        AppLog.i("Démarrage automatique (" + intent.getAction() + ")");
         CallService.start(context);
     }
 }

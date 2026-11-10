@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
 import { realtime } from '../realtime.js';
+import { setLogLevel } from '../log.js';
 import { smtpConfigured } from '../reports.js';
 import { getSettings, isOpen, saveSettings, validateSettings } from '../settings.js';
 
@@ -44,6 +45,8 @@ export async function settingsRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: (e as Error).message });
     }
     const s = await snapshot();
+    setLogLevel(s.logLevel);
+    req.log.info({ mod: 'settings', agent: req.user.username }, 'Réglages modifiés');
     realtime.broadcast('settings', s);
     return s;
   });

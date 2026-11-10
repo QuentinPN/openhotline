@@ -33,6 +33,7 @@ services:
       ASTERISK_GENERATED_DIR: /data/asterisk-generated
       VOICEMAIL_DIR: /data/voicemail
       GREETINGS_DIR: /data/greetings
+      LOG_DIR: /data/logs
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -42,6 +43,7 @@ services:
       - asterisk-generated:/data/asterisk-generated
       - voicemail:/data/voicemail
       - greetings:/data/greetings
+      - logs:/data/logs
     ports:
       - "3000:3000"
 
@@ -95,4 +97,5 @@ volumes:
   asterisk-generated:
   voicemail:
   greetings:
+  logs:
   caddy-data:

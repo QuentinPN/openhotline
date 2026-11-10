@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, type AuthSession } from '../lib/api';
+import { logger } from '../lib/logger';
 import { DownloadLinks } from './DownloadLinks';
 
 export function Login({ onLogin }: { onLogin: (s: AuthSession) => void }) {
@@ -13,7 +14,9 @@ export function Login({ onLogin }: { onLogin: (s: AuthSession) => void }) {
     setBusy(true);
     setError('');
     try {
-      onLogin(await api<AuthSession>('/auth/login', { body: { username, password } }));
+      const s = await api<AuthSession>('/auth/login', { body: { username, password } });
+      onLogin(s);
+      logger.info('Connexion à l’appli', { agent: s.agent.username });
     } catch (err) {
       setError((err as Error).message);
     } finally {

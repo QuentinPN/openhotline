@@ -1,0 +1,10 @@
+# Journaux OpenHotline et Asterisk : rotation quotidienne, 30 jours, compressés
+/var/log/openhotline/*.log /var/log/asterisk/messages.log /var/log/asterisk/security.log /var/log/asterisk/full.log {
+    daily
+    rotate 30
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}

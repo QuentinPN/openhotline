@@ -16,7 +16,8 @@ const clean = (b: ContactBody) => ({
 /** Contact avec le nom de sa société et de la société mère. */
 const CONTACT_SELECT = `
   SELECT c.id, c.name, c.phones, c.email, c.notes, c.company_id,
-         co.name AS company_name, par.id AS parent_id, par.name AS parent_name
+         co.name AS company_name, par.id AS parent_id, par.name AS parent_name,
+         COALESCE(co.priority OR par.priority, false) AS priority
   FROM contacts c
   LEFT JOIN companies co ON co.id = c.company_id
   LEFT JOIN companies par ON par.id = co.parent_id`;
@@ -48,7 +49,7 @@ export async function contactRoutes(app: FastifyInstance) {
     const { rows: comp } = contact
       ? { rows: [] }
       : await pool.query(
-          `SELECT co.id, co.name, par.name AS parent_name FROM companies co
+          `SELECT co.id, co.name, par.name AS parent_name, COALESCE(co.priority OR par.priority, false) AS priority FROM companies co
            LEFT JOIN companies par ON par.id = co.parent_id WHERE $1 = ANY(co.phones) LIMIT 1`,
           [number],
         );

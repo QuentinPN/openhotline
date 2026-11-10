@@ -5,6 +5,10 @@ import { config } from './config.js';
 import { getCall, pool } from './db.js';
 import { normalizeNumber } from './phone.js';
 import { realtime } from './realtime.js';
+import { moduleLog } from './log.js';
+import { getSettings } from './settings.js';
+
+const log = moduleLog('calls');
 
 type LiveCall = {
   id: number;
@@ -15,6 +19,9 @@ type LiveCall = {
   inMessage?: boolean;
   /** Canal Asterisk de l'appelant (pour le rediriger vers un mobile qui décroche) */
   channel: string;
+  /** Client prioritaire (société ou société mère marquée « prioritaire ») */
+  priority: boolean;
+  startedAt: number;
 };
 
 /** "PJSIP/alice-0000001a" -> "alice" */
@@ -36,15 +43,33 @@ export class CallTracker {
 
   start() {
     this.ami.on('event', (e: AmiMessage) => {
-      this.handle(e).catch((err) => console.error('[calls]', err));
+      this.handle(e).catch((err) => log.error('Erreur de suivi d’appel', { error: String(err?.stack ?? err), event: e.Event, linkedid: e.Linkedid }));
     });
   }
 
-  /** Agents actuellement en communication (exclus de la sonnerie hotline). */
-  busyAgents(): Set<number> {
-    const set = new Set<number>();
+  /** Agents en communication ou en temps après appel (exclus de la sonnerie hotline). */
+  busyAgents(agentIds: number[] = []): Set<number> {
+    const set = new Set<number>(agentIds.filter((id) => realtime.inWrapUp(id)));
     for (const c of this.live.values()) if (c.answered && c.agentId) set.add(c.agentId);
     return set;
+  }
+
+  /** Appels entrants qui attendent un agent (sonnerie ou file d'attente). */
+  private waiting() {
+    return [...this.live.entries()].filter(([, c]) => c.direction === 'inbound' && !c.answered && !c.inMessage);
+  }
+
+  /**
+   * File d'attente équitable : un appel laisse passer ceux qui sont devant lui (clients prioritaires,
+   * puis les plus anciens) tant qu'il n'y a pas assez d'agents libres pour tout le monde.
+   */
+  mustWait(linkedid: string, freeAgents: number) {
+    const me = this.live.get(linkedid);
+    if (!me || freeAgents === 0) return false;
+    const ahead = this.waiting().filter(
+      ([id, c]) => id !== linkedid && ((c.priority && !me.priority) || (c.priority === me.priority && c.startedAt < me.startedAt)),
+    ).length;
+    return ahead >= freeAgents;
   }
 
   async markAfterHours(linkedid: string) {
@@ -55,6 +80,7 @@ export class CallTracker {
       return;
     }
     await pool.query('UPDATE calls SET after_hours = true WHERE id = $1', [call.id]);
+    log.info('Appel hors horaires', { linkedid, callId: call.id });
     realtime.broadcast('call', await getCall(call.id));
   }
 
@@ -63,6 +89,7 @@ export class CallTracker {
     const call = this.live.get(linkedid);
     if (!call || call.answered || call.inMessage) return;
     call.inMessage = true;
+    log.info('Appel envoyé sur l’annonce / la messagerie (personne n’a décroché)', { linkedid, callId: call.id });
     await pool.query(`UPDATE calls SET status = 'missed' WHERE id = $1 AND status = 'ringing'`, [call.id]);
     realtime.broadcast('call', await getCall(call.id));
   }
@@ -73,6 +100,7 @@ export class CallTracker {
       const { size } = await stat(path.join(config.voicemailDir, `${linkedid}.wav`));
       const seconds = Math.round((size - 44) / 16000); // WAV 8 kHz, 16 bits, mono
       if (seconds < 1) return; // raccroché au bip
+      log.info('Message vocal enregistré', { linkedid, callId, seconds });
       await pool.query('UPDATE calls SET voicemail_sec = $2 WHERE id = $1', [callId, seconds]);
       realtime.broadcast('call', await getCall(callId));
     } catch {
@@ -102,6 +130,7 @@ export class CallTracker {
     if (call.answered) return 'taken';
     if (call.inMessage) return 'voicemail';
     const res = await this.ami.action({ Action: 'Redirect', Channel: call.channel, Context: 'claim', Exten: username, Priority: '1' });
+    log.info('Appel pris depuis le mobile', { linkedid, agent: username, result: res.Response, reason: res.Message });
     return res.Response === 'Success' ? 'ok' : 'gone';
   }
 
@@ -112,11 +141,15 @@ export class CallTracker {
       [linkedid, direction, number, agentId],
     );
     if (!rows[0]) return;
-    this.live.set(linkedid, { id: rows[0].id, direction, agentId, answered: false, channel });
     if (this.afterHours.delete(linkedid)) {
       await pool.query('UPDATE calls SET after_hours = true WHERE id = $1', [rows[0].id]);
     }
-    realtime.broadcast('call', await getCall(rows[0].id));
+    const call = await getCall(rows[0].id);
+    this.live.set(linkedid, { id: rows[0].id, direction, agentId, answered: false, channel, priority: !!call?.priority, startedAt: Date.now() });
+    log.info(direction === 'inbound' ? 'Appel entrant' : 'Appel sortant', {
+      linkedid, callId: rows[0].id, number, agentId, channel, priority: !!call?.priority, contact: call?.contact_name, company: call?.contact_company,
+    });
+    realtime.broadcast('call', call);
   }
 
   private async handle(e: AmiMessage) {
@@ -130,6 +163,7 @@ export class CallTracker {
         break;
       }
       case 'DialBegin': {
+        if (this.live.has(e.Linkedid)) log.info(`Sonnerie envoyée à ${e.DestChannel}`, { linkedid: e.Linkedid, dest: e.DestChannel, dialString: e.DialString });
         const m = /^(.+)@ovh$/.exec(e.DialString ?? '');
         // Sans canal appelant (appel lancé par Asterisk lui-même) : pas un appel d'agent
         if (m && e.Channel && e.Linkedid && !this.live.has(e.Linkedid)) {
@@ -140,6 +174,9 @@ export class CallTracker {
       }
       case 'DialEnd': {
         const call = this.live.get(e.Linkedid);
+        // Résultat de la sonnerie sur chaque appareil : ANSWER, NOANSWER, BUSY, CHANUNAVAIL, CANCEL…
+        // (diagnostic « ça a sonné chez moi ? » : à rapprocher des journaux de l'appli)
+        if (call) log.info(`Sonnerie terminée sur ${e.DestChannel} : ${e.DialStatus}`, { linkedid: e.Linkedid, dest: e.DestChannel, status: e.DialStatus });
         if (!call || call.answered || e.DialStatus !== 'ANSWER') break;
         call.answered = true;
         if (call.direction === 'inbound') {
@@ -151,13 +188,20 @@ export class CallTracker {
            WHERE id = $1`,
           [call.id, call.agentId],
         );
+        log.info('Appel décroché', { linkedid: e.Linkedid, callId: call.id, agentId: call.agentId, by: e.DestChannel });
         realtime.broadcast('call', await getCall(call.id));
+        break;
+      }
+      case 'ContactStatus': {
+        // Appareil d'un agent qui se connecte / se déconnecte de la ligne (navigateur, appli Windows, mobile)
+        log.info(`Ligne de ${e.AOR} : ${e.ContactStatus}`, { aor: e.AOR, status: e.ContactStatus, uri: e.URI, userAgent: e.UserAgent });
         break;
       }
       case 'Hangup': {
         const call = this.live.get(e.Linkedid);
         if (!call || e.Uniqueid !== e.Linkedid) break;
         this.live.delete(e.Linkedid);
+        log.info('Fin d’appel', { linkedid: e.Linkedid, callId: call.id, answered: call.answered, cause: e.Cause, causeText: e['Cause-txt'] });
         await pool.query(
           `UPDATE calls SET ended_at = now(),
              status = CASE WHEN answered_at IS NOT NULL THEN 'answered'
@@ -169,6 +213,10 @@ export class CallTracker {
           [call.id],
         );
         realtime.broadcast('call', await getCall(call.id));
+        // Temps après appel : l'agent ne sonne pas tout de suite, le temps de finir sa note
+        if (call.answered && call.agentId) {
+          realtime.setWrapUp(call.agentId, (await getSettings()).wrapUpSeconds);
+        }
         // Laisse à Asterisk le temps de finaliser le fichier enregistré
         if (call.direction === 'inbound' && !call.answered) {
           setTimeout(() => void this.checkVoicemail(call.id, e.Linkedid), 1500);

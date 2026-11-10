@@ -12,6 +12,7 @@ Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=VOICEMAIL_DIR=/var/spool/asterisk/openhotline-voicemail
 Environment=GREETINGS_DIR=/var/lib/asterisk/sounds/openhotline
+Environment=LOG_DIR=/var/log/openhotline
 WorkingDirectory=/srv/openhotline/server
 ExecStart=/usr/bin/node dist/index.js
 Restart=always
@@ -22,7 +23,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/etc/asterisk/generated /var/lib/asterisk/sounds/openhotline
+ReadWritePaths=/etc/asterisk/generated /var/lib/asterisk/sounds/openhotline /var/spool/asterisk/openhotline-voicemail /var/log/openhotline
 
 [Install]
 WantedBy=multi-user.target

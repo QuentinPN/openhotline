@@ -24,6 +24,7 @@ export const CALL_SELECT = `
          ct.id AS contact_id, ct.name AS contact_name,
          co.id AS company_id, co.name AS contact_company, par.id AS parent_id, par.name AS parent_name,
          COALESCE(par.id, co.id) AS group_id,
+         COALESCE(co.priority OR par.priority, false) AS priority,
          (SELECT count(*)::int FROM call_notes n WHERE n.call_id = c.id) AS notes_count
   FROM calls c
   LEFT JOIN agents a  ON a.id = c.agent_id
@@ -33,7 +34,7 @@ export const CALL_SELECT = `
     SELECT id, name, company_id FROM contacts WHERE c.number = ANY(phones) LIMIT 1
   ) ct ON true
   LEFT JOIN LATERAL (
-    SELECT id, name, parent_id FROM companies
+    SELECT id, name, parent_id, priority FROM companies
     WHERE id = ct.company_id OR (ct.company_id IS NULL AND c.number = ANY(phones))
     LIMIT 1
   ) co ON true

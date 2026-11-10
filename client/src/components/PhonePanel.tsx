@@ -9,11 +9,13 @@ import {
   PhoneIncoming,
   PhoneOff,
   Play,
+  Star,
   UserPlus,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api, type Agent, type Call, type Lookup } from '../lib/api';
 import { formatClock, formatDate, formatNumber } from '../lib/format';
+import { startRingtone } from '../lib/ringtone';
 import type { PhoneState, Softphone } from '../lib/softphone';
 import { CategoryPicker } from './CategoryPicker';
 
@@ -26,6 +28,7 @@ type Props = {
   contactsVersion: number;
   onShowShortcuts: () => void;
   categories: string[];
+  wrapUntil: string | null;
 };
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
@@ -40,7 +43,7 @@ function useNow(active: boolean) {
   return now;
 }
 
-export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, contactsVersion, onShowShortcuts, categories }: Props) {
+export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, contactsVersion, onShowShortcuts, categories, wrapUntil }: Props) {
   const call = phone.call;
   const sp = () => softphone.current;
   const [number, setNumber] = useState('');
@@ -49,7 +52,8 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   const [showTransfer, setShowTransfer] = useState(false);
   const [note, setNote] = useState('');
   const [noteSaved, setNoteSaved] = useState(false);
-  const now = useNow(call?.state === 'active');
+  const wrapLeft = wrapUntil ? Math.ceil((new Date(wrapUntil).getTime() - Date.now()) / 1000) : 0;
+  const now = useNow(call?.state === 'active' || wrapLeft > 0);
   const dialInput = useRef<HTMLInputElement>(null);
 
   // Raccourcis clavier (voir ShortcutsHelp). L'appli Windows envoie aussi F9/F8 quand elle n'a pas le focus.
@@ -131,6 +135,12 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   // Société du contact, ou société dont c'est le standard
   const companyName = lookup?.contact?.company_name ?? lookup?.company?.name ?? null;
   const parentName = lookup?.contact?.parent_name ?? lookup?.company?.parent_name ?? null;
+  const priority = !!(lookup?.contact?.priority ?? lookup?.company?.priority);
+
+  // Client prioritaire : sonnerie distincte (la sonnerie normale est lancée par Workspace)
+  useEffect(() => {
+    if (call?.state === 'incoming' && priority) startRingtone(true);
+  }, [call?.state, priority]);
   const numberLabel = formatNumber(lookup?.number ?? call?.number);
 
   // ------------------------------------------------------------ Appel entrant
@@ -139,6 +149,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
       <div className="phone-card incoming">
         <div className="ring-icon"><PhoneIncoming size={28} /></div>
         <p className="muted">Appel entrant</p>
+        {priority && <p className="prio-badge"><Star size={14} /> Client prioritaire</p>}
         <h2 className="caller">{who ?? numberLabel}</h2>
         {who && <p className="caller-sub">{numberLabel}</p>}
         {companyName && (
@@ -266,6 +277,12 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   // ------------------------------------------------------------ Repos : clavier
   return (
     <div className="phone-card idle">
+      {wrapLeft > 0 && now > 0 && (
+        <div className="wrap-up">
+          <span>Après-appel : vous ne sonnez pas pendant encore <strong>{wrapLeft} s</strong></span>
+          <button className="btn small-btn" onClick={() => void api('/presence/ready', { body: {} })}>Je suis prêt</button>
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();

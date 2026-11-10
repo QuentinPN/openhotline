@@ -3,7 +3,7 @@ import { pool } from '../db.js';
 import { normalizeNumber } from '../phone.js';
 import { realtime } from '../realtime.js';
 
-type CompanyBody = { name: string; parent_id?: number | null; phones?: string[]; report_emails?: string[]; notes?: string };
+type CompanyBody = { name: string; parent_id?: number | null; phones?: string[]; report_emails?: string[]; notes?: string; priority?: boolean };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -13,7 +13,7 @@ export async function companyRoutes(app: FastifyInstance) {
 
   app.get('/companies', async () => {
     const { rows } = await pool.query(`
-      SELECT co.*, par.name AS parent_name,
+      SELECT co.*, par.name AS parent_name, COALESCE(par.priority, false) AS parent_priority,
              (SELECT count(*)::int FROM contacts c WHERE c.company_id = co.id) AS contacts_count,
              (SELECT count(*)::int FROM companies ch WHERE ch.parent_id = co.id) AS children_count
       FROM companies co LEFT JOIN companies par ON par.id = co.parent_id
@@ -44,6 +44,7 @@ export async function companyRoutes(app: FastifyInstance) {
       phones: [...new Set((b?.phones ?? []).map(normalizeNumber).filter((p): p is string => !!p))],
       emails: parentId ? [] : emails, // les rapports sont adressés aux sociétés mères
       notes: b?.notes?.trim() || null,
+      priority: !!b?.priority,
     };
   };
 
@@ -52,13 +53,13 @@ export async function companyRoutes(app: FastifyInstance) {
     try {
       const { rows } = id
         ? await pool.query(
-            `UPDATE companies SET name = $2, parent_id = $3, phones = $4, report_emails = $5, notes = $6, updated_at = now()
+            `UPDATE companies SET name = $2, parent_id = $3, phones = $4, report_emails = $5, notes = $6, priority = $7, updated_at = now()
              WHERE id = $1 RETURNING *`,
-            [id, c.name, c.parentId, c.phones, c.emails, c.notes],
+            [id, c.name, c.parentId, c.phones, c.emails, c.notes, c.priority],
           )
         : await pool.query(
-            `INSERT INTO companies (name, parent_id, phones, report_emails, notes) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [c.name, c.parentId, c.phones, c.emails, c.notes],
+            `INSERT INTO companies (name, parent_id, phones, report_emails, notes, priority) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+            [c.name, c.parentId, c.phones, c.emails, c.notes, c.priority],
           );
       realtime.broadcast('contacts', null);
       return rows[0];

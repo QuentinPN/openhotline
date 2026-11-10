@@ -31,7 +31,12 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
     if (filter === 'mine') where.push(`c.assigned_to = ${p(req.user.id)} AND c.callback_at IS NULL`);
     if (req.query.category) where.push(`c.category = ${p(req.query.category)}`);
     if (filter === 'inbound' || filter === 'outbound') where.push(`c.direction = ${p(filter)}`);
-    if (q.trim()) where.push(`(c.number LIKE ${p(`%${q.replace(/\D/g, '').replace(/^0/, '')}%`)} OR ct.name ILIKE ${p(`%${q.trim()}%`)})`);
+    if (q.trim()) {
+      const digits = q.replace(/\D/g, '').replace(/^0/, '');
+      const text = p(`%${q.trim()}%`);
+      where.push(`(${digits.length >= 3 ? `c.number LIKE ${p(`%${digits}%`)} OR ` : ''}ct.name ILIKE ${text} OR co.name ILIKE ${text}
+        OR EXISTS (SELECT 1 FROM call_notes n WHERE n.call_id = c.id AND n.body ILIKE ${text}))`);
+    }
     if (before) where.push(`c.started_at < ${p(before)}`);
 
     const limit = Math.min(Number(req.query.limit) || 50, 200);

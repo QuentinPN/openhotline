@@ -100,3 +100,6 @@ CREATE TABLE IF NOT EXISTS report_sends (
   recipients TEXT[] NOT NULL,
   PRIMARY KEY (company_id, month)
 );
+
+-- v0.5 : clients prioritaires
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS priority BOOLEAN NOT NULL DEFAULT FALSE; -- s'applique aussi aux filiales

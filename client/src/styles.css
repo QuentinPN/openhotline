@@ -406,3 +406,50 @@ details.card table { margin-top: 10px; }
 }
 table.data td { white-space: nowrap; }
 table.data td.notes-cell { white-space: pre-wrap; }
+
+/* ------------------------------------------------------------ Alerte ligne, après-appel, priorité */
+.line-alert {
+  display: flex; align-items: center; gap: 10px; padding: 10px 24px; background: var(--danger); color: #fff; font-size: 0.9rem;
+}
+.wrap-up { display: grid; gap: 8px; justify-items: center; padding: 10px; border-radius: var(--radius); background: var(--accent-soft); font-size: 0.88rem; }
+.prio-badge { display: inline-flex; align-items: center; gap: 6px; justify-self: center; margin: 0; padding: 4px 12px; border-radius: 99px; background: #b26a00; color: #fff; font-weight: 600; font-size: 0.88rem; }
+.tag.prio { background: color-mix(in srgb, #b26a00 18%, transparent); color: #b26a00; display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
+.title .tag { margin-left: 6px; }
+
+/* ------------------------------------------------------------ Import */
+.import-steps { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.import-summary ul { margin: 4px 0; padding-left: 18px; }
+.import-errors { max-height: 180px; overflow-y: auto; font-size: 0.85rem; color: var(--muted); }
+
+/* ------------------------------------------------------------ Supervision */
+.sup-counters { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.sup-counters div { display: grid; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); }
+.sup-counters strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.sup-counters span { font-size: 0.8rem; color: var(--muted); }
+.sup-counters .alert { background: var(--danger-soft); }
+.sup-counters .alert strong { color: var(--danger); }
+.sup-counters .good strong { color: var(--success); }
+.sup-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.sup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sup-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
+.sup-list li.prio { box-shadow: inset 3px 0 0 #b26a00; }
+.sup-list li.prio svg { color: #b26a00; vertical-align: -2px; }
+.sup-time { font-variant-numeric: tabular-nums; font-weight: 600; }
+.supervision.full { padding: 32px; font-size: 1.35rem; overflow: auto; background: var(--bg); }
+.supervision.full .sup-counters strong { font-size: 3rem; }
+.supervision.full h2 { font-size: 1.8rem; }
+
+/* ------------------------------------------------------------ Journaux techniques */
+.logs { padding: 6px 0; font: 12.5px/1.45 ui-monospace, Consolas, monospace; max-height: 70vh; overflow: auto; }
+.log-line { display: grid; grid-template-columns: 128px 52px minmax(90px, 160px) 1fr; gap: 8px; padding: 3px 12px; cursor: default; }
+.log-line:hover { background: var(--surface-2); }
+.log-line .log-details { grid-column: 1 / -1; margin: 4px 0 6px; padding: 8px 10px; background: var(--surface-2); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-time, .log-mod { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-msg { overflow-wrap: anywhere; }
+.log-level { font-weight: 600; text-transform: uppercase; font-size: 0.72rem; align-self: center; }
+.log-level.lv-error { color: var(--danger); }
+.log-level.lv-warn { color: var(--warn); }
+.log-level.lv-info { color: var(--accent); }
+.log-level.lv-debug, .log-level.lv-trace { color: var(--muted); }
+.log-line.lv-error { background: color-mix(in srgb, var(--danger) 7%, transparent); }
+@media (max-width: 900px) { .log-line { grid-template-columns: 1fr; gap: 0; } }

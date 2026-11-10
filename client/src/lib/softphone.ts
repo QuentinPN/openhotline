@@ -10,6 +10,14 @@ import {
 } from 'sip.js';
 import type { SipConfig } from './api';
 import { toDialable } from './format';
+import { logger } from './logger';
+
+/** Journaux de SIP.js renvoyés vers le journal de l'appli (trace = messages SIP complets). */
+const sipLog = (level: string, category: string, _label: string | undefined, content: string) => {
+  if (level === 'error') logger.error(`SIP ${category} : ${content}`);
+  else if (level === 'warn') logger.warn(`SIP ${category} : ${content}`);
+  else logger.trace(`SIP ${category} : ${content}`);
+};
 
 export type PhoneCall = {
   state: 'incoming' | 'calling' | 'active';
@@ -42,27 +50,37 @@ export class Softphone {
       transportOptions: { server: cfg.wsUrl },
       authorizationUsername: cfg.username,
       authorizationPassword: cfg.password,
-      logLevel: 'warn',
+      logLevel: 'debug',
+      logBuiltinEnabled: false,
+      logConnector: sipLog,
       sessionDescriptionHandlerFactoryOptions: {
         peerConnectionConfiguration: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] },
       },
       delegate: {
         onInvite: (inv) => this.onInvite(inv),
-        onConnect: () => void this.registerer.register().catch(() => {}),
-        onDisconnect: () => {
+        onConnect: () => {
+          logger.info('Connecté au serveur téléphonique', { wsUrl: cfg.wsUrl });
+          void this.registerer.register().catch((e) => logger.error('Inscription à la ligne refusée', { error: String(e) }));
+        },
+        onDisconnect: (error) => {
+          logger.warn('Déconnecté du serveur téléphonique, reconnexion dans 3 s', { error: error ? String(error) : undefined });
           this.set({ registered: false });
           if (!this.stopped) setTimeout(() => this.ua.reconnect().catch(() => {}), 3000);
         },
       },
     });
     this.registerer = new Registerer(this.ua, { expires: 300 });
-    this.registerer.stateChange.addListener((s) => this.set({ registered: s === RegistererState.Registered }));
+    this.registerer.stateChange.addListener((s) => {
+      logger.info(`Ligne : ${s === RegistererState.Registered ? 'connectée (prête à sonner)' : s}`, { agent: cfg.username });
+      this.set({ registered: s === RegistererState.Registered });
+    });
   }
 
   async start() {
     try {
       await this.ua.start();
-    } catch {
+    } catch (e) {
+      logger.error('Serveur téléphonique injoignable', { wsUrl: this.cfg.wsUrl, error: String(e) });
       this.set({ error: 'Serveur téléphonique injoignable' });
       setTimeout(() => !this.stopped && this.ua.reconnect().catch(() => {}), 3000);
     }
@@ -82,8 +100,10 @@ export class Softphone {
     const inviter = new Inviter(this.ua, uri, {
       sessionDescriptionHandlerOptions: { constraints: { audio: true, video: false } },
     });
+    logger.info('Appel sortant', { number: target });
     this.track(inviter, { state: 'calling', direction: 'out', number: input, displayName: '' });
-    await inviter.invite().catch(() => {
+    await inviter.invite().catch((e) => {
+      logger.error('Appel sortant impossible', { number: target, error: String(e) });
       this.micError();
       this.end();
     });
@@ -91,9 +111,11 @@ export class Softphone {
 
   async answer() {
     if (this.session instanceof Invitation && this.state.call?.state === 'incoming') {
+      logger.info('Décroché', { number: this.state.call.number });
       try {
         await this.session.accept({ sessionDescriptionHandlerOptions: { constraints: { audio: true, video: false } } });
-      } catch {
+      } catch (e) {
+        logger.error('Impossible de décrocher (micro ?)', { error: String(e) });
         this.micError();
       }
     }
@@ -106,6 +128,7 @@ export class Softphone {
   hangup() {
     const s = this.session;
     if (!s) return;
+    logger.info(s.state === SessionState.Established ? 'Raccroché' : 'Appel refusé / annulé', { state: s.state });
     if (s.state === SessionState.Established) void s.bye();
     else if (s instanceof Inviter) void s.cancel();
     else if (s instanceof Invitation) void s.reject();
@@ -114,6 +137,7 @@ export class Softphone {
   toggleMute() {
     const call = this.state.call;
     if (!call || !this.sdh) return;
+    logger.debug(call.muted ? 'Micro réactivé' : 'Micro coupé');
     this.sdh.enableSenderTracks(call.muted);
     this.setCall({ muted: !call.muted });
   }
@@ -122,17 +146,20 @@ export class Softphone {
     const call = this.state.call;
     if (!call || !this.session || call.state !== 'active') return;
     const hold = !call.held;
+    logger.debug(hold ? 'Mise en attente' : 'Reprise');
     this.session.sessionDescriptionHandlerOptionsReInvite = { hold } as Web.SessionDescriptionHandlerOptions;
     await this.session.invite().then(() => this.setCall({ held: hold }), () => {});
   }
 
   dtmf(tone: string) {
+    logger.debug('Touche envoyée', { tone });
     this.sdh?.sendDtmf(tone);
   }
 
   /** Transfert direct vers un collègue (identifiant) ou un numéro externe. */
   transfer(target: string) {
     const uri = UserAgent.makeURI(`sip:${toDialable(target) || target}@${this.cfg.domain}`);
+    logger.info('Transfert', { target });
     if (uri && this.session?.state === SessionState.Established) void this.session.refer(uri);
   }
 
@@ -142,9 +169,16 @@ export class Softphone {
 
   private onInvite(inv: Invitation) {
     if (this.session) {
+      logger.warn('Appel refusé : déjà en ligne', { from: inv.remoteIdentity.uri.user });
       void inv.reject({ statusCode: 486 }); // déjà en ligne
       return;
     }
+    logger.info('Appel reçu par l’appli (INVITE)', {
+      from: inv.remoteIdentity.uri.user,
+      name: inv.remoteIdentity.displayName,
+      sipCallId: inv.request.callId,
+      claim: !!inv.request.getHeader('X-OpenHotline-Claim'),
+    });
     const id = inv.remoteIdentity;
     const name = id.displayName && !/^(anonymous|unknown)$/i.test(id.displayName) ? id.displayName : '';
     this.track(inv, { state: 'incoming', direction: 'in', number: id.uri.user ?? '', displayName: name });
@@ -157,14 +191,17 @@ export class Softphone {
     this.state = { ...this.state, error: null };
     this.set({ call: { ...call, answeredAt: null, muted: false, held: false } });
     session.stateChange.addListener((s) => {
+      logger.debug(`Appel : ${s}`);
       if (s === SessionState.Established) {
+        logger.info('En communication');
         const remote = this.sdh?.remoteMediaStream;
         if (remote) {
           this.audio.srcObject = remote;
-          void this.audio.play().catch(() => {});
+          void this.audio.play().catch((e) => logger.error('Son de l’appel bloqué par le navigateur', { error: String(e) }));
         }
         this.setCall({ state: 'active', answeredAt: Date.now() });
       } else if (s === SessionState.Terminated) {
+        logger.info('Appel terminé');
         this.end();
       }
     });

@@ -32,6 +32,9 @@ export const config = {
   // Partagés avec Asterisk : messages vocaux (écrits par Asterisk) et annonces (écrites par l'API)
   voicemailDir: env('VOICEMAIL_DIR', './data/voicemail'),
   greetingsDir: env('GREETINGS_DIR', './data/greetings'),
+  // Journaux techniques en fichiers (cf. log.ts) et niveau au démarrage (ensuite : Réglages)
+  logDir: env('LOG_DIR', './data/logs'),
+  logLevel: env('LOG_LEVEL', 'info'),
   ffmpegPath: env('FFMPEG_PATH', 'ffmpeg'),
   // Envoi des rapports mensuels par e-mail (facultatif : sans SMTP_HOST, pas d'envoi)
   smtp: {

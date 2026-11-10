@@ -7,12 +7,16 @@ En haut de l'écran, **« Ligne connectée »** doit être en vert.
 ## Disponible ou en pause
 En haut de l'écran : **Disponible** ou **En pause**. En pause, vous ne sonnez plus et vos collègues prennent les appels.
 
+## Après un appel
+Pendant quelques secondes, vous ne sonnez pas : le temps de finir votre note. Cliquez **Je suis prêt** pour recevoir le prochain appel tout de suite.
+
 ## Recevoir un appel
 Tous les agents disponibles sonnent en même temps. La fiche de l'appelant s'affiche : nom, société, dernier appel et dernière note.
 - **Décrocher** : bouton vert, ou touche **F9**, ou **Entrée**.
 - **Refuser** : bouton rouge ou **F8**. Vos collègues continuent de sonner.
 
 Sur Android, le téléphone sonne même verrouillé : appuyez sur **Décrocher**.
+Un **client prioritaire** s'annonce avec une étoile, une sonnerie plus aiguë, et passe devant les autres appelants en attente.
 
 ## Pendant l'appel
 | | |
@@ -32,6 +36,7 @@ Tapez le numéro au clavier, puis **F9** ou le bouton vert. Le correspondant voi
 Vous pouvez aussi cliquer sur un numéro dans **Contacts**, ou sur **Rappeler** dans **Appels**.
 
 ## Appels manqués et messages vocaux
+La recherche de **Appels** trouve un nom, un numéro, une société ou un mot des notes (« imprimante »…).
 Dans **Appels**, filtrez avec **À rappeler** ou **Messages vocaux**. La pastille rouge indique le nombre d'appels à rappeler.
 Avant de rappeler, cliquez **Je m'en occupe** (icône main) : vos collègues voient « *Prénom* s'en occupe » et ne rappellent pas le même client. Le bouton **Rappeler** le fait automatiquement. Vos rappels en cours sont dans le filtre **Mes rappels**.
 Cliquez sur un appel pour **écouter le message**, puis **Marquer comme rappelé** une fois le client joint.

@@ -206,6 +206,10 @@ install -m 644 "$APP_DIR/deploy/debian/fail2ban-asterisk.conf" /etc/fail2ban/jai
 touch /var/log/asterisk/messages.log /var/log/asterisk/security.log
 chown asterisk:asterisk /var/log/asterisk/*.log
 
+# ------------------------------------------------------------------ Journaux techniques
+install -d -o openhotline -g openhotline -m 750 /var/log/openhotline
+install -m 644 "$APP_DIR/deploy/debian/logrotate-openhotline" /etc/logrotate.d/openhotline
+
 # ------------------------------------------------------------------ Sauvegarde quotidienne
 log "Sauvegarde quotidienne (base + messages vocaux + annonces, 14 jours)"
 cat > /etc/cron.daily/openhotline-backup <<'EOF'

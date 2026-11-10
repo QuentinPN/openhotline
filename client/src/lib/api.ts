@@ -5,7 +5,8 @@ export type Me = { id: number; username: string; display_name: string; is_admin:
 export type SipConfig = { wsUrl: string; domain: string; username: string; password: string };
 export type AuthSession = { token: string; agent: Me; sip: SipConfig };
 
-export type Agent = Me & { online: boolean; status: Presence };
+export type Agent = Me & { online: boolean; status: Presence; wrapUntil?: string | null };
+export type LineState = { ok: boolean | null; since: string; detail: string };
 export type Presence = 'available' | 'pause';
 
 export type Call = {
@@ -28,6 +29,7 @@ export type Call = {
   company_id: number | null;
   parent_name: string | null;
   group_id: number | null;
+  priority: boolean;
   notes_count: number;
   after_hours: boolean;
   voicemail_sec: number | null;
@@ -45,6 +47,7 @@ export type Contact = {
   company_name: string | null;
   parent_id: number | null;
   parent_name: string | null;
+  priority?: boolean;
   phones: string[];
   email: string | null;
   notes: string | null;
@@ -53,7 +56,7 @@ export type Lookup = {
   number: string;
   contact: Contact | null;
   /** Société dont c'est le standard (quand le numéro n'est pas celui d'un contact) */
-  company: { id: number; name: string; parent_name: string | null } | null;
+  company: { id: number; name: string; parent_name: string | null; priority: boolean } | null;
   lastCall: { started_at: string; status: Call['status']; agent_name: string | null; last_note: string | null } | null;
 } | null;
 
@@ -80,6 +83,12 @@ export type HotlineSettings = {
   queueSeconds: number;
   categories: string[];
   reportsAuto: boolean;
+  wrapUpSeconds: number;
+  alertEmails: string[];
+  retentionEnabled: boolean;
+  logLevel: 'info' | 'debug' | 'trace';
+  retentionVoicemailMonths: number;
+  retentionCallsMonths: number;
   smtp: boolean;
   openNow: boolean;
   greetings: Record<GreetingKind, boolean>;
@@ -119,7 +128,11 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     location.reload();
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? `Erreur ${res.status}`);
+  if (!res.ok) {
+    // Import dynamique : logger.ts dépend de ce module
+    void import('./logger').then(({ logger }) => logger.warn(`API ${opts.method ?? (opts.body ? 'POST' : 'GET')} ${path} : ${res.status}`, { error: data?.error }));
+    throw new Error(data?.error ?? `Erreur ${res.status}`);
+  }
   return data as T;
 }
 
@@ -171,6 +184,8 @@ export type Company = {
   phones: string[];
   report_emails: string[];
   notes: string | null;
+  priority: boolean;
+  parent_priority: boolean;
   contacts_count: number;
   children_count: number;
 };

@@ -1,7 +1,8 @@
-import { BarChart3, BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
+import { AlertTriangle, BarChart3, BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, apiBase, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type Presence, type Stats } from '../lib/api';
-import { formatNumber } from '../lib/format';
+import { api, apiBase, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
+import { formatDate, formatNumber } from '../lib/format';
+import { logger, setClientLogLevel } from '../lib/logger';
 import { android } from '../lib/native';
 import { connectRealtime } from '../lib/realtime';
 import { startRingtone, stopRingtone } from '../lib/ringtone';
@@ -15,6 +16,8 @@ import { Dashboard } from './Dashboard';
 import { Contacts } from './Contacts';
 import { PhonePanel } from './PhonePanel';
 import { Reports } from './Reports';
+import { Supervision } from './Supervision';
+import { LogsViewer } from './LogsViewer';
 import { Settings } from './Settings';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { Team } from './Team';
@@ -39,6 +42,8 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const [contactsTab, setContactsTab] = useState<'contacts' | 'companies'>('contacts');
   const [companyFilter, setCompanyFilter] = useState<number | null>(null);
   const [statsTab, setStatsTab] = useState<'dashboard' | 'reports'>('dashboard');
+  const [line, setLine] = useState<LineState | null>(null);
+  const [settingsTab, setSettingsTab] = useState<'settings' | 'logs'>('settings');
   const openShortcuts = useCallback(() => setShowShortcuts(true), []);
 
   // --- Softphone
@@ -63,7 +68,12 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     if (!android || !phone.registered) return;
     const claim = () => {
       const linkedid = android?.takeClaim();
-      if (linkedid) api('/calls/claim', { body: { linkedid } }).catch((e) => setNotice((e as Error).message));
+      if (!linkedid) return;
+      logger.info('Prise de l’appel depuis la notification Android', { linkedid });
+      api('/calls/claim', { body: { linkedid } }).catch((e) => {
+        logger.warn('Prise de l’appel impossible', { linkedid, error: (e as Error).message });
+        setNotice((e as Error).message);
+      });
     };
     claim();
     window.addEventListener('openhotline-claim', claim);
@@ -83,7 +93,14 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   useEffect(() => {
     void loadAgents();
     void loadStats();
-    api<HotlineSettings>('/settings').then((s) => setCategories(s.categories)).catch(() => {});
+    logger.info('Appli démarrée', { agent: me.username, version: '0.5' });
+    api<HotlineSettings>('/settings')
+      .then((s) => {
+        setCategories(s.categories);
+        setClientLogLevel(s.logLevel);
+      })
+      .catch(() => {});
+    api<LineState>('/line').then(setLine).catch(() => {});
     api<Call[]>('/calls/live')
       .then((calls) => setLiveCalls(Object.fromEntries(calls.map((c) => [c.id, c]))))
       .catch(() => {});
@@ -102,12 +119,19 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           });
           void loadStats();
         } else if (m.type === 'presence') {
-          const snap = new Map((m.data as { agentId: number; status: Presence }[]).map((p) => [p.agentId, p.status]));
-          setAgents((prev) => prev.map((a) => ({ ...a, online: snap.has(a.id), status: snap.get(a.id) ?? a.status })));
+          const snap = new Map((m.data as { agentId: number; status: Presence; wrapUntil: string | null }[]).map((p) => [p.agentId, p]));
+          setAgents((prev) =>
+            prev.map((a) => ({ ...a, online: snap.has(a.id), status: snap.get(a.id)?.status ?? a.status, wrapUntil: snap.get(a.id)?.wrapUntil ?? null })),
+          );
         } else if (m.type === 'contacts') {
           setContactsVersion((v) => v + 1);
+        } else if (m.type === 'line') {
+          const l = m.data as LineState;
+          logger[l.ok ? 'info' : 'warn'](`Ligne OVH : ${l.detail}`);
+          setLine(l);
         } else if (m.type === 'settings') {
           setCategories((m.data as HotlineSettings).categories);
+          setClientLogLevel((m.data as HotlineSettings).logLevel);
         }
       },
       setOnline,
@@ -118,6 +142,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const incoming = phone.call?.state === 'incoming';
   useEffect(() => {
     if (!incoming || !phone.call) return;
+    logger.info('Sonnerie affichée à l’écran', { number: phone.call.number, hidden: document.hidden, notification: 'Notification' in window ? Notification.permission : 'absent' });
     startRingtone();
     // Le préfixe 📞 fait passer l'appli Windows au premier plan (cf. desktop/src-tauri/src/lib.rs)
     const previousTitle = document.title;
@@ -139,7 +164,11 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   }, []);
 
   const myStatus = agents.find((a) => a.id === me.id)?.status ?? 'available';
-  const setPresence = (status: Presence) => void api('/presence', { method: 'PUT', body: { status } });
+  const myWrapUntil = agents.find((a) => a.id === me.id)?.wrapUntil ?? null;
+  const setPresence = (status: Presence) => {
+    logger.info(`Statut choisi : ${status}`);
+    void api('/presence', { method: 'PUT', body: { status } });
+  };
   const myCall = Object.values(liveCalls).find((c) => c.agent_id === me.id) ?? null;
   const dial = (n: string) => void phoneRef.current?.dial(n);
   /** Rappel d'un appel manqué : prise en charge automatique, puis appel. */
@@ -184,6 +213,15 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
       </aside>
 
       <main className="main">
+        {line?.ok === false && (
+          <div className="line-alert" role="alert">
+            <AlertTriangle size={18} />
+            <span>
+              <strong>Les appels n'arrivent plus</strong> depuis {formatDate(line.since)} : la ligne téléphonique est déconnectée
+              ({line.detail}). Les administrateurs ont été prévenus par e-mail s'ils l'ont configuré.
+            </span>
+          </div>
+        )}
         <header className="topbar">
           <div className="presence-switch" role="group" aria-label="Mon statut">
             <button className={myStatus === 'available' ? 'on available' : ''} onClick={() => setPresence('available')}>
@@ -238,6 +276,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
               {contactsTab === 'contacts' ? (
                 <Contacts
                   version={contactsVersion}
+                  isAdmin={me.is_admin}
                   companyFilter={companyFilter}
                   onClearCompany={() => setCompanyFilter(null)}
                   onDial={dial}
@@ -247,6 +286,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
               ) : (
                 <Companies
                   version={contactsVersion}
+                  isAdmin={me.is_admin}
                   onShowContacts={(id) => {
                     setCompanyFilter(id);
                     setContactsTab('contacts');
@@ -255,9 +295,22 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
               )}
             </div>
           )}
-          {view === 'settings' && <Settings isAdmin={me.is_admin} />}
+          {view === 'settings' && (
+            <div className="stack">
+              {me.is_admin && (
+                <div className="tabs" role="tablist">
+                  <button role="tab" aria-selected={settingsTab === 'settings'} className={settingsTab === 'settings' ? 'active' : ''} onClick={() => setSettingsTab('settings')}>Réglages</button>
+                  <button role="tab" aria-selected={settingsTab === 'logs'} className={settingsTab === 'logs' ? 'active' : ''} onClick={() => setSettingsTab('logs')}>Journaux techniques</button>
+                </div>
+              )}
+              {settingsTab === 'logs' && me.is_admin ? <LogsViewer /> : <Settings isAdmin={me.is_admin} />}
+            </div>
+          )}
           {view === 'team' && (
-            <Team me={me} agents={agents} busyIds={busyAgentIds} onChanged={loadAgents} />
+            <div className="stack">
+              <Supervision liveCalls={Object.values(liveCalls)} agents={agents} />
+              <Team me={me} agents={agents} busyIds={busyAgentIds} onChanged={loadAgents} />
+            </div>
           )}
         </div>
 
@@ -284,6 +337,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           contactsVersion={contactsVersion}
           onShowShortcuts={openShortcuts}
           categories={categories}
+          wrapUntil={myWrapUntil}
         />
       </section>
 

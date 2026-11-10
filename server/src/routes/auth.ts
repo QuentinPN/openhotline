@@ -7,16 +7,47 @@ import { realtime, type Presence } from '../realtime.js';
 
 export const randomSecret = () => randomBytes(18).toString('base64url');
 
+/**
+ * Anti-devinette de mot de passe : 5 échecs pour un même compte depuis une même adresse,
+ * ou 30 échecs depuis une même adresse, en 15 minutes => blocage 15 minutes.
+ */
+const WINDOW_MS = 15 * 60_000;
+const failures = new Map<string, { count: number; first: number; lockedUntil: number }>();
+const isLocked = (key: string) => (failures.get(key)?.lockedUntil ?? 0) > Date.now();
+function recordFailure(key: string, max: number) {
+  const now = Date.now();
+  const f = failures.get(key);
+  if (!f || now - f.first > WINDOW_MS) {
+    failures.set(key, { count: 1, first: now, lockedUntil: 0 });
+    return;
+  }
+  f.count++;
+  if (f.count >= max) f.lockedUntil = now + WINDOW_MS;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, f] of failures) if (now - f.first > WINDOW_MS && f.lockedUntil < now) failures.delete(k);
+}, WINDOW_MS).unref();
+
 export async function authRoutes(app: FastifyInstance) {
   app.post<{ Body: { username: string; password: string } }>('/auth/login', async (req, reply) => {
     const { username, password } = req.body ?? {};
-    const { rows } = await pool.query('SELECT * FROM agents WHERE username = $1 AND active', [
-      String(username ?? '').trim().toLowerCase(),
-    ]);
+    const login = String(username ?? '').trim().toLowerCase();
+    const userKey = `${req.ip}|${login}`;
+    const ipKey = req.ip;
+    if (isLocked(userKey) || isLocked(ipKey)) {
+      return reply.code(429).send({ error: 'Trop d’essais incorrects. Réessayez dans 15 minutes.' });
+    }
+    const { rows } = await pool.query('SELECT * FROM agents WHERE username = $1 AND active', [login]);
     const agent = rows[0];
     if (!agent || !(await bcrypt.compare(String(password ?? ''), agent.password_hash))) {
+      recordFailure(userKey, 5);
+      recordFailure(ipKey, 30);
+      req.log.warn(`Connexion refusée pour "${login}" depuis ${req.ip}`);
       return reply.code(401).send({ error: 'Identifiant ou mot de passe incorrect' });
     }
+    failures.delete(userKey);
+    req.log.info({ mod: 'auth', agent: agent.username, ip: req.ip, ua: req.headers['user-agent'] }, 'Connexion à l’appli');
     const token = app.jwt.sign({ id: agent.id, username: agent.username, isAdmin: agent.is_admin });
     return {
       token,
@@ -44,6 +75,12 @@ export async function authRoutes(app: FastifyInstance) {
     const status = req.body?.status;
     if (status !== 'available' && status !== 'pause') return reply.code(400).send({ error: 'Statut invalide' });
     realtime.setPresence(req.user.id, status);
+    return { ok: true };
+  });
+
+  /** Fin anticipée du temps après appel : « Je suis prêt ». */
+  app.post('/presence/ready', { preHandler: app.auth }, async (req) => {
+    realtime.setWrapUp(req.user.id, 0);
     return { ok: true };
   });
 }

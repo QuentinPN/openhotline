@@ -17,6 +17,17 @@ export type HotlineSettings = {
   categories: string[];
   /** Rapport du mois écoulé envoyé automatiquement à chaque société mère, le 1er du mois */
   reportsAuto: boolean;
+  /** Secondes sans sonnerie après chaque appel, pour finir la note (0 = aucune) */
+  wrapUpSeconds: number;
+  /** Prévenus par e-mail si la ligne OVH tombe */
+  alertEmails: string[];
+  /** Niveau des journaux techniques : info (normal), debug (détaillé), trace (tout) */
+  logLevel: 'info' | 'debug' | 'trace';
+  /** Effacement automatique des anciennes données (désactivé par défaut) */
+  retentionEnabled: boolean;
+  /** Conservation (mois, 0 = illimitée) : messages vocaux, puis historique des appels et notes */
+  retentionVoicemailMonths: number;
+  retentionCallsMonths: number;
 };
 
 const WORKDAY: Range[] = [
@@ -34,6 +45,12 @@ export const DEFAULT_SETTINGS: HotlineSettings = {
   queueSeconds: 120,
   categories: ['Panne / incident', 'Question', 'Facturation', 'Commercial', 'Autre'],
   reportsAuto: false,
+  wrapUpSeconds: 10,
+  alertEmails: [],
+  logLevel: 'info',
+  retentionEnabled: false,
+  retentionVoicemailMonths: 6,
+  retentionCallsMonths: 24,
 };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -64,6 +81,18 @@ export function validateSettings(input: any): HotlineSettings {
   if (!(queueSeconds >= 0 && queueSeconds <= 600)) throw new Error("Durée d'attente : entre 0 et 600 secondes");
   const categories = [...new Set((Array.isArray(s.categories) ? s.categories : []).map((c) => String(c).trim()).filter(Boolean))];
   if (categories.length > 15 || categories.some((c) => c.length > 40)) throw new Error('15 catégories maximum, de 40 caractères chacune');
+  const wrapUpSeconds = Math.round(Number(s.wrapUpSeconds));
+  if (!(wrapUpSeconds >= 0 && wrapUpSeconds <= 120)) throw new Error("Temps après appel : entre 0 et 120 secondes");
+  const alertEmails = [...new Set((s.alertEmails ?? []).map((e) => String(e).trim()).filter(Boolean))];
+  const badEmail = alertEmails.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  if (badEmail) throw new Error(`Adresse e-mail invalide : ${badEmail}`);
+  const months = (v: unknown, label: string) => {
+    const n = Math.round(Number(v));
+    if (!(n >= 0 && n <= 120)) throw new Error(`${label} : entre 0 (illimité) et 120 mois`);
+    return n;
+  };
+  const retentionVoicemailMonths = months(s.retentionVoicemailMonths, 'Conservation des messages vocaux');
+  const retentionCallsMonths = months(s.retentionCallsMonths, "Conservation de l'historique");
   return {
     mode: s.mode,
     timezone: s.timezone,
@@ -74,6 +103,12 @@ export function validateSettings(input: any): HotlineSettings {
     queueSeconds,
     categories,
     reportsAuto: !!s.reportsAuto,
+    wrapUpSeconds,
+    alertEmails,
+    logLevel: (['info', 'debug', 'trace'] as const).includes(s.logLevel) ? s.logLevel : 'info',
+    retentionEnabled: !!s.retentionEnabled,
+    retentionVoicemailMonths,
+    retentionCallsMonths,
   };
 }
 

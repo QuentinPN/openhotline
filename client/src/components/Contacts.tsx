@@ -1,10 +1,12 @@
-import { Pencil, Phone, Plus, Search, Trash2 } from 'lucide-react';
+import { FileUp, Pencil, Phone, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Contact } from '../lib/api';
 import { formatNumber } from '../lib/format';
+import { ImportDialog } from './ImportDialog';
 
 type Props = {
   version: number;
+  isAdmin: boolean;
   companyFilter: number | null;
   onClearCompany: () => void;
   onDial: (n: string) => void;
@@ -12,7 +14,8 @@ type Props = {
   onNew: () => void;
 };
 
-export function Contacts({ version, companyFilter, onClearCompany, onDial, onEdit, onNew }: Props) {
+export function Contacts({ version, isAdmin, companyFilter, onClearCompany, onDial, onEdit, onNew }: Props) {
+  const [importing, setImporting] = useState(false);
   const [q, setQ] = useState('');
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -34,8 +37,10 @@ export function Contacts({ version, companyFilter, onClearCompany, onDial, onEdi
   return (
     <div className="stack">
       <div className="row end">
+        {isAdmin && <button className="btn" onClick={() => setImporting(true)}><FileUp size={16} /> Importer (Excel)</button>}
         <button className="btn primary" onClick={onNew}><Plus size={16} /> Nouveau contact</button>
       </div>
+      {importing && <ImportDialog onClose={() => setImporting(false)} onDone={() => {}} />}
       {companyFilter && (
         <p className="small">
           Contacts d'une société et de ses filiales · <button className="link" onClick={onClearCompany}>voir tous les contacts</button>

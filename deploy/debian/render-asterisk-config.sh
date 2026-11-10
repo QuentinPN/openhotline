@@ -38,7 +38,7 @@ chown -R asterisk:asterisk /var/lib/asterisk /var/log/asterisk /var/spool/asteri
 
 # Dossiers partagés avec l'API (après le chown -R ci-dessus)
 chmod 755 /var/lib/asterisk /var/lib/asterisk/sounds /var/spool/asterisk
-install -d -o asterisk -g openhotline -m 2750 /var/spool/asterisk/openhotline-voicemail   # messages vocaux : écrits par Asterisk
+install -d -o asterisk -g openhotline -m 2770 /var/spool/asterisk/openhotline-voicemail   # messages vocaux : écrits par Asterisk, effacés par l'API (conservation)
 install -d -o openhotline -g asterisk -m 2750 /var/lib/asterisk/sounds/openhotline        # annonces : écrites par l'API
 chown -R openhotline:asterisk /var/lib/asterisk/sounds/openhotline
 find /etc/asterisk -maxdepth 1 -type f -exec chown root:asterisk {} + -exec chmod 640 {} +

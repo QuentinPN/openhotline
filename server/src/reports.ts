@@ -1,6 +1,5 @@
-import nodemailer from 'nodemailer';
-import { config } from './config.js';
 import { CALL_SELECT, pool } from './db.js';
+import { sendMail, smtpConfigured } from './mailer.js';
 import { getSettings } from './settings.js';
 
 /**
@@ -196,19 +195,11 @@ export function reportHtml(r: Report) {
 
 // ------------------------------------------------------------------ envoi
 
-export const smtpConfigured = () => !!config.smtp.host;
+export { smtpConfigured };
 
 export async function sendReport(r: Report, to: string[]) {
-  if (!smtpConfigured()) throw new Error("L'envoi d'e-mails n'est pas configuré sur le serveur (SMTP)");
   if (!to.length) throw new Error('Aucun destinataire : ajoutez des adresses dans la fiche de la société mère');
-  const transport = nodemailer.createTransport({
-    host: config.smtp.host,
-    port: config.smtp.port,
-    secure: config.smtp.port === 465,
-    auth: config.smtp.user ? { user: config.smtp.user, pass: config.smtp.password } : undefined,
-  });
-  await transport.sendMail({
-    from: config.smtp.from,
+  await sendMail({
     to,
     subject: `Rapport des appels – ${r.group.name} – ${r.label}`,
     html: reportHtml(r),

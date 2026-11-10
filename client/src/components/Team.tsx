@@ -7,6 +7,7 @@ type Props = { me: Me; agents: Agent[]; busyIds: Set<number | null>; onChanged: 
 function presenceLabel(a: Agent, busy: boolean) {
   if (!a.online) return { text: 'Hors ligne', cls: 'off' };
   if (busy) return { text: 'En communication', cls: 'busy' };
+  if (a.wrapUntil && new Date(a.wrapUntil).getTime() > Date.now()) return { text: 'Après-appel', cls: 'pause' };
   if (a.status === 'pause') return { text: 'En pause', cls: 'pause' };
   return { text: 'Disponible', cls: 'available' };
 }

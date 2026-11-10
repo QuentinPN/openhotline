@@ -2,9 +2,9 @@
 let ctx: AudioContext | null = null;
 let timer: number | undefined;
 
-function beep(at: number) {
+function beep(at: number, freqs: number[]) {
   if (!ctx) return;
-  for (const freq of [440, 480]) {
+  for (const freq of freqs) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.frequency.value = freq;
@@ -18,12 +18,14 @@ function beep(at: number) {
   }
 }
 
-export function startRingtone() {
+/** Client prioritaire : sonnerie plus aiguë et plus rapprochée, reconnaissable sans regarder l'écran. */
+export function startRingtone(priority = false) {
   stopRingtone();
   ctx ??= new AudioContext();
   void ctx.resume();
-  beep(ctx.currentTime);
-  timer = window.setInterval(() => ctx && beep(ctx.currentTime), 3000);
+  const freqs = priority ? [660, 880] : [440, 480];
+  beep(ctx.currentTime, freqs);
+  timer = window.setInterval(() => ctx && beep(ctx.currentTime, freqs), priority ? 1800 : 3000);
 }
 
 export function stopRingtone() {

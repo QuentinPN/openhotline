@@ -203,6 +203,73 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
         </section>
 
         <section className="card stack">
+          <h2>Après chaque appel</h2>
+          <label className="inline">
+            L'agent ne sonne pas pendant
+            <input type="number" min={0} max={120} step={5} value={s.wrapUpSeconds} onChange={(e) => update({ wrapUpSeconds: Number(e.target.value) })} />
+            secondes, le temps de finir sa note (0 = sonne tout de suite)
+          </label>
+        </section>
+
+        <section className="card stack">
+          <h2>Alerte si la ligne est coupée</h2>
+          <label>
+            Prévenir par e-mail <span className="muted small">(une adresse par ligne)</span>
+            <textarea
+              rows={2}
+              value={s.alertEmails.join('\n')}
+              onChange={(e) => update({ alertEmails: e.target.value.split(/[\n,;]/).map((x) => x.trim()) })}
+              placeholder="informatique@votresociete.fr"
+            />
+          </label>
+          <p className="muted small">
+            Si la ligne OVH reste déconnectée plus de 3 minutes, ces adresses reçoivent une alerte, puis un message quand elle est rétablie.
+            Un bandeau rouge s'affiche aussi pour tous les agents.
+          </p>
+        </section>
+
+        <section className="card stack">
+          <h2>Journaux techniques</h2>
+          <label className="inline">
+            Niveau de détail enregistré (serveur et applis)
+            <select className="select" value={s.logLevel} onChange={(e) => update({ logLevel: e.target.value as HotlineSettings['logLevel'] })}>
+              <option value="info">Normal</option>
+              <option value="debug">Détaillé (pour un diagnostic)</option>
+              <option value="trace">Très détaillé (messages SIP complets, volumineux)</option>
+            </select>
+          </label>
+          <p className="muted small">
+            Repassez en « Normal » une fois le problème compris. Fichiers sur le serveur : /var/log/openhotline (30 jours),
+            consultables dans l'onglet Journaux techniques.
+          </p>
+        </section>
+
+        <section className="card stack">
+          <h2>Conservation des données (RGPD)</h2>
+          <label className="check">
+            <input type="checkbox" checked={s.retentionEnabled} onChange={(e) => update({ retentionEnabled: e.target.checked })} />
+            Effacer automatiquement les anciennes données
+          </label>
+          {s.retentionEnabled && (<>
+          <label className="inline">
+            Effacer les messages vocaux après
+            <input type="number" min={0} max={120} value={s.retentionVoicemailMonths} onChange={(e) => update({ retentionVoicemailMonths: Number(e.target.value) })} />
+            mois
+          </label>
+          <label className="inline">
+            Effacer l'historique des appels et leurs notes après
+            <input type="number" min={0} max={120} value={s.retentionCallsMonths} onChange={(e) => update({ retentionCallsMonths: Number(e.target.value) })} />
+            mois
+          </label>
+          </>)}
+          <p className="muted small">
+            {s.retentionEnabled
+              ? "0 = conserver indéfiniment. L'effacement a lieu chaque nuit ; les contacts et sociétés ne sont pas concernés."
+              : 'Désactivé : tout est conservé. Pensez à définir une durée de conservation conforme au RGPD.'}
+          </p>
+        </section>
+
+        <section className="card stack">
           <h2>Rapports mensuels</h2>
           <label className="check">
             <input type="checkbox" checked={s.reportsAuto} onChange={(e) => update({ reportsAuto: e.target.checked })} />

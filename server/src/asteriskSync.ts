@@ -3,6 +3,9 @@ import path from 'node:path';
 import type { AmiClient } from './ami.js';
 import { config } from './config.js';
 import { pool } from './db.js';
+import { moduleLog } from './log.js';
+
+const log = moduleLog('asterisk');
 
 /**
  * Les comptes SIP des agents sont générés à partir de la base :
@@ -34,6 +37,7 @@ password=${a.sip_password}
 
   if (ami.connected) {
     const res = await ami.action({ Action: 'Reload', Module: 'res_pjsip.so' });
-    if (res.Response !== 'Success') console.error('[asterisk] reload pjsip :', res.Message);
+    if (res.Response !== 'Success') log.error('Rechargement des comptes SIP échoué', { reason: res.Message });
+    else log.info(`Comptes SIP des agents rechargés (${rows.length})`);
   }
 }

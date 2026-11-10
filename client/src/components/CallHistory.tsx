@@ -128,7 +128,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
           )}
           <label className="search">
             <Search size={16} />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom ou numéro" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, numéro, société ou note" />
           </label>
         </div>
       </div>

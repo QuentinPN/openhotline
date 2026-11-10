@@ -8,6 +8,8 @@ import android.content.Intent;
 public class DeclineReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        AppLog.init(context);
+        AppLog.i("Appel refusé depuis la notification");
         CallNotifications.cancelIncoming(context);
     }
 }

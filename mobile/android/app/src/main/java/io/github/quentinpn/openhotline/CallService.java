@@ -43,6 +43,7 @@ public class CallService extends Service {
     private long retryDelay = 2000;
     private String myStatus = "available";
     private String pendingLinkedId;
+    private final Runnable reconnectTask = this::connect;
     private ConnectivityManager.NetworkCallback networkCallback;
 
     static void start(Context ctx) {
@@ -52,7 +53,8 @@ public class CallService extends Service {
         } catch (IllegalStateException e) {
             // Android 12+ refuse le démarrage depuis l'arrière-plan si l'appli subit l'optimisation de batterie :
             // il démarrera à la prochaine ouverture de l'appli (l'exemption est demandée à la connexion).
-            Log.w(TAG, "Service non démarré : " + e.getMessage());
+            AppLog.init(ctx);
+            AppLog.w("Service non démarré (optimisation de batterie active ?) : " + e.getMessage());
         }
     }
 
@@ -63,6 +65,15 @@ public class CallService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        AppLog.init(this);
+        AppLog.i("Service d'appels démarré");
+        // Envoi régulier du journal au serveur
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                AppLog.flush();
+                if (!stopped) handler.postDelayed(this, 60_000);
+            }
+        }, 10_000);
         CallNotifications.createChannels(this);
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(CallNotifications.ID_SERVICE, CallNotifications.serviceNotification(this, "Connexion…"),
@@ -91,7 +102,7 @@ public class CallService extends Service {
 
     private void reconnectNow() {
         if (connected) return;
-        handler.removeCallbacksAndMessages(null);
+        handler.removeCallbacks(reconnectTask);
         retryDelay = 2000;
         connect();
     }
@@ -105,12 +116,13 @@ public class CallService extends Service {
         String token = Prefs.token(this);
         if (api == null || token == null) { stopSelf(); return; }
         String url = api.replaceFirst("^http", "ws") + "/ws?token=" + URLEncoder.encode(token, StandardCharsets.UTF_8);
+        AppLog.d("Connexion au serveur : " + api);
         socket = client.newWebSocket(new Request.Builder().url(url).build(), new Listener());
     }
 
     private void scheduleReconnect() {
         if (stopped) return;
-        handler.postDelayed(this::connect, retryDelay);
+        handler.postDelayed(reconnectTask, retryDelay);
         retryDelay = Math.min(retryDelay * 2, 60_000);
     }
 
@@ -123,6 +135,7 @@ public class CallService extends Service {
         @Override public void onOpen(WebSocket ws, Response response) {
             handler.post(() -> {
                 if (ws != socket) return;
+                AppLog.i("Connecté au serveur : prêt à recevoir les appels");
                 connected = true;
                 retryDelay = 2000;
                 setStatusText("Prêt à recevoir les appels");
@@ -140,7 +153,7 @@ public class CallService extends Service {
         @Override public void onFailure(WebSocket ws, Throwable t, Response response) {
             handler.post(() -> {
                 if (ws != socket) return; // connexion remplacée volontairement
-                Log.w(TAG, "Connexion perdue : " + t.getMessage());
+                AppLog.w("Connexion au serveur perdue : " + t.getMessage());
                 onDisconnected(response != null ? response.code() : 0);
             });
         }
@@ -148,6 +161,7 @@ public class CallService extends Service {
 
     private void onDisconnected(int code) {
         connected = false;
+        AppLog.w("Déconnecté du serveur (code " + code + "), nouvel essai dans " + retryDelay / 1000 + " s");
         if (code == 4001 || code == 401) {
             // Jeton expiré (appli pas ouverte depuis 30 jours) : il faut se reconnecter
             setStatusText("Session expirée : ouvrez OpenHotline pour vous reconnecter");
@@ -172,7 +186,7 @@ public class CallService extends Service {
                 onCall(msg.getJSONObject("data"));
             }
         } catch (Exception e) {
-            Log.w(TAG, "Message ignoré", e);
+            AppLog.e("Message du serveur ignoré", e);
         }
     }
 
@@ -185,20 +199,28 @@ public class CallService extends Service {
 
         if (ringing) {
             // Appli au premier plan : c'est elle qui sonne (ligne connectée), pas de doublon
-            if (MainActivity.inForeground || !"available".equals(myStatus)) return;
+            if (MainActivity.inForeground || !"available".equals(myStatus)) {
+                AppLog.i("Appel " + linkedId + " : pas de notification (" + (MainActivity.inForeground ? "appli à l'écran, c'est elle qui sonne" : "statut " + myStatus) + ")");
+                return;
+            }
             String name = call.isNull("contact_name") ? null : call.optString("contact_name");
             String number = formatNumber(call.isNull("number") ? null : call.optString("number"));
             String company = call.isNull("contact_company") ? null : call.optString("contact_company");
             String caller = name != null ? name : number;
-            String detail = name != null ? number + (company != null ? " · " + company : "") : "Appel hotline";
+            String base = name != null ? number + (company != null ? " · " + company : "") : "Appel hotline";
+            String detail = call.optBoolean("priority") ? "★ Client prioritaire · " + base : base;
             // Petit délai : un appel hors horaires est signalé juste après sa création, il ne doit pas sonner
             pendingLinkedId = linkedId;
             handler.postDelayed(() -> {
-                if (linkedId.equals(pendingLinkedId)) CallNotifications.showIncoming(this, linkedId, caller, detail);
+                if (linkedId.equals(pendingLinkedId)) {
+                    AppLog.i("Appel " + linkedId + " : sonnerie du téléphone (" + caller + ")");
+                    CallNotifications.showIncoming(this, linkedId, caller, detail);
+                }
             }, 800);
         } else {
             if (linkedId.equals(pendingLinkedId)) pendingLinkedId = null;
             if (linkedId.equals(CallNotifications.ringingLinkedId)) {
+                AppLog.i("Appel " + linkedId + " : fin de sonnerie (" + call.optString("status") + ", " + call.optString("agent_name", "") + ")");
                 CallNotifications.cancelIncoming(this); // décroché par un collègue, raccroché, messagerie...
             }
         }
@@ -213,6 +235,8 @@ public class CallService extends Service {
 
     @Override
     public void onDestroy() {
+        AppLog.i("Service d'appels arrêté");
+        AppLog.flush();
         stopped = true;
         handler.removeCallbacksAndMessages(null);
         if (socket != null) socket.close(1000, "stop");

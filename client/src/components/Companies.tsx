@@ -1,7 +1,8 @@
-import { Building2, CornerDownRight, Mail, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Building2, CornerDownRight, FileUp, Mail, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Company } from '../lib/api';
 import { formatNumber, plural } from '../lib/format';
+import { ImportDialog } from './ImportDialog';
 
 /** Liste déroulante des sociétés, filiales rangées sous leur société mère. */
 export function CompanySelect({
@@ -45,6 +46,7 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
     phones: (initial.phones ?? []).map(formatNumber).join('\n'),
     report_emails: (initial.report_emails ?? []).join('\n'),
     notes: initial.notes ?? '',
+    priority: initial.priority ?? false,
   });
   const [error, setError] = useState('');
   const split = (s: string) => s.split(/[\n,;]/).map((x) => x.trim()).filter(Boolean);
@@ -90,6 +92,13 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
             <textarea rows={2} value={form.report_emails} onChange={(e) => setForm({ ...form, report_emails: e.target.value })} placeholder="direction@societe-mere.fr" />
           </label>
         )}
+        <label className="check">
+          <input type="checkbox" checked={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.checked })} />
+          Client prioritaire {!form.parent_id && <span className="muted small">(s'applique aussi à ses filiales)</span>}
+        </label>
+        <p className="muted small" style={{ margin: 0 }}>
+          Ses appels passent devant les autres dans la file d'attente, avec une sonnerie et une mention « Client prioritaire ».
+        </p>
         <label>Notes<textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         {error && <p className="error">{error}</p>}
         <div className="row end">
@@ -102,8 +111,9 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
 }
 
 /** Sociétés clientes : sociétés mères et leurs filiales. */
-export function Companies({ version, onShowContacts }: { version: number; onShowContacts: (companyId: number) => void }) {
+export function Companies({ version, isAdmin, onShowContacts }: { version: number; isAdmin: boolean; onShowContacts: (companyId: number) => void }) {
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [importing, setImporting] = useState(false);
   const [draft, setDraft] = useState<Partial<Company> | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -127,6 +137,7 @@ export function Companies({ version, onShowContacts }: { version: number; onShow
         <div className="title">
           {c.name}
           {!child && c.children_count > 0 && <span className="tag">{c.children_count} filiale{c.children_count > 1 ? 's' : ''}</span>}
+          {(c.priority || c.parent_priority) && <span className="tag prio"><Star size={11} /> prioritaire</span>}
         </div>
         <div className="sub">
           <button className="link" onClick={() => onShowContacts(c.id)}>{c.contacts_count ? plural(c.contacts_count, 'contact') : 'Aucun contact'}</button>
@@ -151,6 +162,7 @@ export function Companies({ version, onShowContacts }: { version: number; onShow
         <p className="muted small grow">
           Rangez chaque société sous sa société mère : les appels de ses filiales figurent dans son rapport mensuel.
         </p>
+        {isAdmin && <button className="btn" onClick={() => setImporting(true)}><FileUp size={16} /> Importer (Excel)</button>}
         <button className="btn primary" onClick={() => setDraft({})}><Plus size={16} /> Nouvelle société</button>
       </div>
       {parents.length > 0 && (
@@ -161,6 +173,7 @@ export function Companies({ version, onShowContacts }: { version: number; onShow
       {loaded && companies.length === 0 && (
         <p className="empty">Aucune société. Créez d'abord les sociétés mères, puis leurs filiales (bouton + sur la ligne).</p>
       )}
+      {importing && <ImportDialog onClose={() => setImporting(false)} onDone={() => void load()} />}
       {draft && (
         <CompanyForm
           initial={draft}

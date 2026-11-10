@@ -7,6 +7,9 @@ import { AmiClient } from './ami.js';
 import { syncAgentsToAsterisk } from './asteriskSync.js';
 import { CallTracker } from './callTracker.js';
 import { config } from './config.js';
+import { logger, moduleLog, setLogLevel } from './log.js';
+import { logRoutes } from './routes/logs.js';
+import { getSettings } from './settings.js';
 import { migrate, pool } from './db.js';
 import { realtime } from './realtime.js';
 import { agentRoutes } from './routes/agents.js';
@@ -14,7 +17,10 @@ import { authRoutes, randomSecret } from './routes/auth.js';
 import { callRoutes } from './routes/calls.js';
 import { companyRoutes } from './routes/companies.js';
 import { contactRoutes } from './routes/contacts.js';
+import { importRoutes } from './routes/import.js';
 import { internalRoutes } from './routes/internal.js';
+import { LineMonitor } from './lineMonitor.js';
+import { purgeOldData } from './retention.js';
 import { reportRoutes } from './routes/reports.js';
 import { runMonthlyReports } from './reports.js';
 import { settingsRoutes } from './routes/settings.js';
@@ -34,9 +40,18 @@ declare module 'fastify' {
   }
 }
 
-const app = Fastify({ logger: { level: 'info' } });
+// trustProxy : l'API est derrière nginx/Caddy, req.ip = adresse réelle du client (anti-devinette de mot de passe)
+const app = Fastify({ loggerInstance: logger, trustProxy: true, disableRequestLogging: true });
+
+// Requêtes HTTP : niveau debug (erreurs serveur en error), avec l'agent concerné
+app.addHook('onResponse', async (req, reply) => {
+  const fields = { mod: 'http', method: req.method, url: req.url.replace(/token=[^&]+/, 'token=…'), status: reply.statusCode, ms: Math.round(reply.elapsedTime), agent: req.user?.username };
+  if (reply.statusCode >= 500) req.log.error(fields, 'Erreur serveur');
+  else req.log.debug(fields, 'Requête');
+});
 const ami = new AmiClient(config.ami);
 const tracker = new CallTracker(ami);
+const line = new LineMonitor(ami, moduleLog('line'));
 
 await app.register(cors, { origin: config.corsOrigin.split(',') });
 await app.register(jwt, { secret: config.jwtSecret, sign: { expiresIn: '12h' } });
@@ -57,13 +72,17 @@ app.decorate('adminOnly', async (req: FastifyRequest, reply: FastifyReply) => {
 app.get<{ Querystring: { token?: string } }>('/ws', { websocket: true }, (socket, req) => {
   try {
     const user = app.jwt.verify<TokenPayload>(req.query.token ?? '');
-    realtime.add(user.id, socket);
+    realtime.add(user.id, socket, { agent: user.username, ip: req.ip, ua: req.headers['user-agent'] });
   } catch {
+    app.log.warn({ mod: 'realtime', ip: req.ip }, 'Connexion temps réel refusée (jeton invalide ou expiré)');
     socket.close(4001, 'unauthorized');
   }
 });
 
-app.get('/health', async () => ({ ok: true, ami: ami.connected }));
+app.get('/health', async () => ({ ok: true, ami: ami.connected, line: line.state.ok }));
+
+/** État de la ligne OVH (bandeau d'alerte dans l'appli). */
+app.get('/line', { preHandler: app.auth }, async () => line.state);
 
 await app.register(authRoutes);
 await app.register(agentRoutes, { ami });
@@ -73,8 +92,11 @@ await app.register(internalRoutes, { tracker });
 await app.register(settingsRoutes);
 await app.register(companyRoutes);
 await app.register(reportRoutes);
+await app.register(importRoutes);
+await app.register(logRoutes);
 
 await migrate();
+setLogLevel((await getSettings()).logLevel);
 
 // Premier démarrage : création du compte administrateur
 const { rows } = await pool.query('SELECT count(*)::int AS n FROM agents');
@@ -90,11 +112,20 @@ if (rows[0].n === 0) {
 ami.on('connected', () => syncAgentsToAsterisk(ami).catch((e) => app.log.error(e)));
 await syncAgentsToAsterisk(ami);
 tracker.start();
+line.start();
 ami.start();
 
 await app.listen({ port: config.port, host: config.host });
 
 // Rapports mensuels automatiques (si activés dans Réglages et SMTP configuré) : vérification toutes les 30 min
-const reportsTick = () => runMonthlyReports(app.log).catch((e) => app.log.error(e));
+// Durée de conservation (RGPD) : purge quotidienne
+let lastPurge = 0;
+const reportsTick = () => {
+  runMonthlyReports(moduleLog('reports')).catch((e) => app.log.error(e));
+  if (Date.now() - lastPurge > 24 * 3600_000) {
+    lastPurge = Date.now();
+    purgeOldData(moduleLog('retention')).catch((e) => app.log.error(e));
+  }
+};
 setTimeout(reportsTick, 60_000);
 setInterval(reportsTick, 30 * 60_000);

@@ -37,6 +37,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        AppLog.init(this);
+        AppLog.i("Appli ouverte");
         CallNotifications.createChannels(this);
 
         web = new WebView(this);
@@ -93,6 +95,7 @@ public class MainActivity extends Activity {
     private void handleIntent(Intent intent) {
         if (intent != null && ACTION_ANSWER.equals(intent.getAction())) {
             pendingClaim = intent.getStringExtra(EXTRA_CLAIM);
+            AppLog.i("Décrocher depuis la notification : appel " + pendingClaim);
             CallNotifications.cancelIncoming(this);
             // Décroché depuis l'écran verrouillé : on s'affiche par-dessus
             setShowWhenLocked(true);
@@ -117,6 +120,8 @@ public class MainActivity extends Activity {
      */
     void askBackgroundPermissions() {
         PowerManager pm = getSystemService(PowerManager.class);
+        AppLog.i("Batterie non restreinte : " + pm.isIgnoringBatteryOptimizations(getPackageName())
+                + (Build.VERSION.SDK_INT >= 34 ? ", plein écran autorisé : " + getSystemService(NotificationManager.class).canUseFullScreenIntent() : ""));
         if (!pm.isIgnoringBatteryOptimizations(getPackageName()) && !Prefs.asked(this, "battery")) {
             Prefs.setAsked(this, "battery");
             startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));

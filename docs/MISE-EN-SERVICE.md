@@ -90,7 +90,10 @@ Cochez chaque point dans l'ordre. En cas d'échec, voyez la section **Dépannage
   - régler la durée de sonnerie.
 - [ ] **Réglages** : adapter la liste des **motifs d'appel** et la **file d'attente** (2 minutes par défaut).
 - [ ] **Contacts > Sociétés** : créer les sociétés mères, puis leurs filiales (bouton **+** sur la ligne de la société mère). Indiquer dans chaque société mère les **destinataires du rapport mensuel**, et le standard des sociétés si elles appellent depuis un numéro général.
-- [ ] **Contacts** : rattacher chaque contact à sa société.
+- [ ] **Contacts** : rattacher chaque contact à sa société, ou tout importer d'un coup : **Contacts > Sociétés > Importer (Excel)** (un modèle est proposé, avec un aperçu avant l'import).
+- [ ] **Réglages > Alerte si la ligne est coupée** : indiquer l'adresse e-mail des responsables (nécessite le SMTP, voir plus haut).
+- [ ] **Réglages > Conservation des données** : décider d'une durée de conservation (RGPD) et l'activer si besoin. Elle est **désactivée** par défaut.
+- [ ] **Contacts > Sociétés** : cocher **Client prioritaire** pour les clients à servir en premier.
 - [ ] **Statistiques > Rapports mensuels** : ouvrir le rapport d'une société mère, essayer *Imprimer / PDF* et *Excel*. Si le SMTP est configuré, *Envoyer par e-mail* vers votre propre adresse pour vérifier, puis activer l'**envoi automatique** dans *Réglages*.
 - [ ] **Réglages > Annonces vocales** : enregistrer au micro les trois annonces, *Hotline fermée*, *Personne de disponible* et *Attente en file*. Un texte suggéré est fourni ; remplacez `[nom de la société]` par le vrai nom.
 
@@ -136,6 +139,7 @@ L'appli fonctionne aussi dans Chrome ou Edge. Dans ce cas, il faut garder l'ongl
 | **Pas de son**, ou son dans un seul sens | Le paramètre `PUBLIC_IP` de `/etc/openhotline/openhotline.env` doit contenir l'IP publique du VPS. Le pare-feu du fournisseur, s'il existe, doit laisser passer les ports UDP 10000 à 10099. |
 | Personne ne sonne | Les agents doivent être *Disponible* et non *En pause*, et l'indicateur « Ligne connectée » doit être vert. Vérifier aussi les horaires dans *Réglages*. |
 | « Serveur hors ligne » dans l'appli | Voir `sudo systemctl status openhotline-api` et `sudo journalctl -u openhotline-api -n 50`. |
+| Un appel a sonné mais l'appli n'a rien affiché (ou l'inverse) | **Réglages > Journaux techniques**. Côté *Serveur* : « Agents à faire sonner » indique pour chaque agent s'il était connecté, disponible, occupé ou en après-appel ; « Sonnerie envoyée / terminée » donne le résultat sur chaque appareil (ANSWER, NOANSWER, CHANUNAVAIL…). Côté *Applis des agents* : « Appel reçu par l'appli (INVITE) », « Sonnerie affichée », erreurs. Pour un diagnostic fin, passer temporairement le niveau à *Détaillé* dans Réglages. |
 | Android ne sonne pas verrouillé | La notification « Prêt à recevoir les appels » doit être affichée. Vérifier l'optimisation de batterie (*Paramètres > Applis > OpenHotline > Batterie > Non restreinte*) et https://dontkillmyapp.com pour la marque du téléphone. |
 | Certificat HTTPS refusé | Le DNS doit pointer vers le VPS et le port 80 doit être ouvert. Relancer ensuite `install.sh`. |
 
@@ -146,6 +150,6 @@ L'appli fonctionne aussi dans Chrome ou Edge. Dans ce cas, il faut garder l'ongl
 | **Mise à jour** | `cd openhotline && git pull && sudo bash deploy/debian/install.sh` |
 | **Sauvegardes** | Automatiques chaque nuit dans `/var/backups/openhotline`, conservées 14 jours. Base, messages vocaux et annonces y sont inclus. **Copiez-les aussi hors du serveur**, par exemple avec la sauvegarde OVH du VPS. |
 | **Restaurer la base** | `sudo -u postgres pg_restore --clean -d openhotline /var/backups/openhotline/base-AAAA-MM-JJ.dump` |
-| **Journaux** | `journalctl -u openhotline-api -f` · `sudo asterisk -rvvv` · `/var/log/asterisk/` |
+| **Journaux** | Dans l'appli : *Réglages > Journaux techniques* (serveur et applis, téléchargeables). Sur le serveur : `/var/log/openhotline/api.log` et `clients.log` (une ligne JSON par événement, 30 jours), `/var/log/asterisk/full.log` (déroulé de chaque appel), `journalctl -u openhotline-api -f`. Appli Windows : `%LOCALAPPDATA%\io.github.quentinpn.openhotline.desktop\logs\`. |
 | **Mot de passe oublié** | Un administrateur peut le changer dans *Équipe* (icône clé). Pour le compte admin lui-même : `sudo bash /srv/openhotline/deploy/debian/reset-password.sh admin` |
 | **RGPD** | Le carnet, les notes et les messages vocaux sont des données personnelles. Les rapports envoyés aux sociétés mères contiennent les noms des interlocuteurs de leurs filiales (jamais les notes internes) : à prévoir dans vos contrats. Définissez une durée de conservation et informez les appelants dans l'annonce si besoin. |

@@ -13,6 +13,7 @@ use tauri::{
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 
 const MAIN: &str = "main";
 /// Préfixe du titre de page pendant la sonnerie (posé par l'appli web, cf. Workspace.tsx)
@@ -56,6 +57,7 @@ fn normalize_server(input: &str) -> Result<Url, String> {
 }
 
 fn show_main(app: &AppHandle) {
+    log::debug!("Fenêtre affichée");
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.show();
         let _ = w.unminimize();
@@ -75,8 +77,9 @@ fn set_global_shortcuts(app: &AppHandle, enabled: bool) {
     let _ = gs.unregister_all();
     if enabled {
         for code in [Code::F9, Code::F8] {
-            if let Err(e) = gs.register(Shortcut::new(None, code)) {
-                eprintln!("Raccourci {code:?} indisponible : {e}");
+            match gs.register(Shortcut::new(None, code)) {
+                Ok(()) => log::info!("Raccourci global {code:?} activé"),
+                Err(e) => log::warn!("Raccourci {code:?} indisponible (utilisé par une autre appli ?) : {e}"),
             }
         }
     }
@@ -86,6 +89,7 @@ fn set_global_shortcuts(app: &AppHandle, enabled: bool) {
 #[tauri::command]
 fn set_server(app: AppHandle, window: WebviewWindow, url: String) -> Result<(), String> {
     let url = normalize_server(&url)?;
+    log::info!("Serveur configuré : {url}");
     let mut cfg = load_config(&app);
     cfg.server = Some(url.to_string());
     save_config(&app, &cfg)?;
@@ -117,6 +121,7 @@ fn create_main_window(app: &AppHandle, server: Option<Url>, start_hidden: bool) 
             let ringing = title.starts_with(RINGING_PREFIX);
             let _ = window.set_title(&title);
             if ringing {
+                log::info!("Appel entrant détecté : fenêtre mise au premier plan ({title})");
                 show_main(&handle);
                 let _ = window.request_user_attention(Some(UserAttentionType::Critical));
             }
@@ -129,6 +134,16 @@ pub fn run() {
     tauri::Builder::default()
         // Un seul OpenHotline à la fois : relancer l'appli réaffiche la fenêtre existante
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        // Journal local : %LOCALAPPDATA%r.openhotline.desktop\logs	rustcall.log (5 fichiers de 2 Mo)
+        // (les événements de la page web sont, eux, envoyés au serveur)
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .targets([Target::new(TargetKind::LogDir { file_name: Some("openhotline".into()) }), Target::new(TargetKind::Stdout)])
+                .level(log::LevelFilter::Debug)
+                .max_file_size(2_000_000)
+                .rotation_strategy(RotationStrategy::KeepSome(5))
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -136,6 +151,7 @@ pub fn run() {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
+                    log::info!("Raccourci global {:?}", shortcut.key);
                     if shortcut.key == Code::F9 {
                         show_main(app);
                         send_key(app, "F9");
@@ -148,6 +164,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![set_server])
         .setup(|app| {
             let handle = app.handle().clone();
+            log::info!("OpenHotline {} démarré", app.package_info().version);
             let mut cfg = load_config(&handle);
 
             // Premier lancement : démarrage avec Windows activé par défaut (une hotline doit tourner)
@@ -161,6 +178,7 @@ pub fn run() {
 
             let server = cfg.server.as_deref().and_then(|s| normalize_server(s).ok());
             let started_by_windows = std::env::args().any(|a| a == "--minimized");
+            log::info!("Serveur : {}, lancé au démarrage de Windows : {started_by_windows}", server.as_ref().map(|u| u.as_str()).unwrap_or("non configuré"));
             create_main_window(&handle, server.clone(), started_by_windows && server.is_some())?;
 
             // ---- Icône près de l'horloge
@@ -214,7 +232,10 @@ pub fn run() {
                         let _ = save_config(app, &cfg);
                         app.restart();
                     }
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        log::info!("Fermeture demandée depuis l'icône");
+                        app.exit(0)
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {

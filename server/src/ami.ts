@@ -1,5 +1,8 @@
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
+import { moduleLog } from './log.js';
+
+const log = moduleLog('ami');
 
 export type AmiMessage = Record<string, string>;
 
@@ -25,17 +28,21 @@ export class AmiClient extends EventEmitter {
     socket.on('connect', async () => {
       const res = await this.action({ Action: 'Login', Username: this.opts.user, Secret: this.opts.password });
       if (res.Response !== 'Success') {
-        console.error('[AMI] login refusé :', res.Message);
+        log.error('Connexion à Asterisk refusée (identifiants AMI)', { reason: res.Message });
         socket.destroy();
         return;
       }
       this.connected = true;
-      console.log('[AMI] connecté');
+      log.info('Connecté à Asterisk');
       this.emit('connected');
     });
     socket.on('data', (chunk: string) => this.onData(chunk));
-    socket.on('error', (err) => console.error('[AMI] erreur :', err.message));
+    socket.on('error', (err) => log.warn('Erreur de connexion à Asterisk', { error: err.message }));
     socket.on('close', () => {
+      if (this.connected) {
+        log.error('Connexion à Asterisk perdue, nouvelle tentative dans 3 s');
+        this.emit('disconnected');
+      }
       this.connected = false;
       this.buffer = '';
       for (const resolve of this.pending.values()) resolve({ Response: 'Error', Message: 'disconnected' });
@@ -48,6 +55,7 @@ export class AmiClient extends EventEmitter {
     return new Promise((resolve) => {
       if (!this.socket || this.socket.destroyed) return resolve({ Response: 'Error', Message: 'not connected' });
       const id = String(++this.actionId);
+      if (fields.Action !== 'Login') log.debug(`Action ${fields.Action}`, { fields });
       this.pending.set(id, resolve);
       const payload = Object.entries({ ...fields, ActionID: id })
         .map(([k, v]) => `${k}: ${v}`)
@@ -71,6 +79,7 @@ export class AmiClient extends EventEmitter {
         this.pending.get(msg.ActionID)!(msg);
         this.pending.delete(msg.ActionID);
       } else if (msg.Event) {
+        log.trace(`Événement ${msg.Event}`, { event: msg });
         this.emit('event', msg);
       }
     }
