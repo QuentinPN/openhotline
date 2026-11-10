@@ -43,3 +43,10 @@ it("B28 : un envoi échoué libère la réservation (retentée), et deux passage
   assert.equal(sqls.filter((s) => s.includes('INSERT INTO report_sends') && !s.includes('DO UPDATE')).length, 1);
   assert.ok(sqls.some((s) => s.startsWith('DELETE FROM report_sends')));
 });
+
+it('CSV : formules neutralisées, numéros E.164 conservés (S-10)', async () => {
+  const { reportCsv } = await import('./reports.js');
+  const csv = reportCsv({ calls: [{ company: '=CMD()', contact: '@x', number: '+33612345678', agent: '-1+2', notes: '\tz' }] } as any);
+  assert.ok(csv.includes("'=CMD()") && csv.includes("'@x") && csv.includes("'-1+2") && csv.includes("'\tz"));
+  assert.ok(csv.includes(';+33612345678;'));
+});
