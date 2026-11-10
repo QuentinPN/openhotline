@@ -6,6 +6,7 @@ import { pool } from '../db.js';
 import { realtime, type Presence } from '../realtime.js';
 
 export const randomSecret = () => randomBytes(18).toString('base64url');
+export const hashPassword = (password: string) => bcrypt.hash(password, 10);
 
 /**
  * Agent actif tel qu'en base (droits à jour), ou null s'il est désactivé / inconnu

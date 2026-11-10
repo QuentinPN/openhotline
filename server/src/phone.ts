@@ -12,3 +12,8 @@ export function normalizeNumber(raw: string | null | undefined): string | null {
   else if (n.startsWith('0') && n.length === 10) n = `+${config.defaultCountryCode}${n.slice(1)}`;
   return n;
 }
+
+/** Normalise une liste de numéros : valeurs vides ignorées, doublons retirés. */
+export const normalizeNumbers = (raws: (string | null | undefined)[]): string[] => [
+  ...new Set(raws.map(normalizeNumber).filter((p): p is string => !!p)),
+];

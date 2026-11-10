@@ -5,6 +5,9 @@ import { getSettings } from '../settings.js';
 
 type MonthQuery = { month?: string; notes?: string };
 
+/** Mois demandé, sinon le mois précédent (fuseau de la hotline). */
+const monthOf = async (query: MonthQuery) => query.month ?? previousMonth((await getSettings()).timezone);
+
 export async function reportRoutes(app: FastifyInstance) {
   app.addHook('preHandler', app.auth);
 
@@ -39,7 +42,7 @@ export async function reportRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string }; Querystring: MonthQuery }>('/reports/:id', async (req, reply) => {
     try {
-      const month = req.query.month ?? previousMonth((await getSettings()).timezone);
+      const month = await monthOf(req.query);
       return await buildReport(Number(req.params.id), month, { notes: req.query.notes === '1' });
     } catch (e) {
       return reply.code(400).send({ error: (e as Error).message });
@@ -48,7 +51,7 @@ export async function reportRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string }; Querystring: MonthQuery }>('/reports/:id/csv', async (req, reply) => {
     try {
-      const month = req.query.month ?? previousMonth((await getSettings()).timezone);
+      const month = await monthOf(req.query);
       const r = await buildReport(Number(req.params.id), month, { notes: req.query.notes === '1' });
       return reply
         .type('text/csv; charset=utf-8')
@@ -62,7 +65,7 @@ export async function reportRoutes(app: FastifyInstance) {
   /** Envoi immédiat aux destinataires de la société mère (sans les notes internes). */
   app.post<{ Params: { id: string }; Querystring: MonthQuery }>('/reports/:id/send', { preHandler: app.adminOnly }, async (req, reply) => {
     try {
-      const month = req.query.month ?? previousMonth((await getSettings()).timezone);
+      const month = await monthOf(req.query);
       const r = await buildReport(Number(req.params.id), month);
       await sendReport(r, r.group.report_emails);
       return { ok: true, recipients: r.group.report_emails };

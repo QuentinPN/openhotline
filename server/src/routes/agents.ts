@@ -1,11 +1,10 @@
-import bcrypt from 'bcryptjs';
 import type { FastifyInstance } from 'fastify';
 import type { AmiClient } from '../ami.js';
 import { syncAgentsToAsterisk } from '../asteriskSync.js';
 import { pool } from '../db.js';
 import { parseId } from '../ids.js';
 import { realtime } from '../realtime.js';
-import { randomSecret } from './auth.js';
+import { hashPassword, randomSecret } from './auth.js';
 
 const RESERVED = new Set(['ovh', 'admin-api', 's']);
 
@@ -51,7 +50,7 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
         const { rows } = await pool.query(
           `INSERT INTO agents (username, display_name, password_hash, sip_password, is_admin)
            VALUES ($1, $2, $3, $4, $5) RETURNING id, username, display_name, is_admin`,
-          [username, displayName, await bcrypt.hash(password, 10), randomSecret(), !!req.body.is_admin],
+          [username, displayName, await hashPassword(password), randomSecret(), !!req.body.is_admin],
         );
         // L'agent existe déjà en base : un échec de synchro ne doit ni renvoyer 500 ni pousser au réessai (409)
         return (await trySync(req.log)) ? { ...rows[0], syncError: true } : rows[0];
@@ -114,7 +113,7 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       // token_version + 1 : les jetons déjà émis (session, appareil) cessent d'être valides
       const { rowCount } = await pool.query(
         'UPDATE agents SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 AND active',
-        [id, await bcrypt.hash(password, 10)],
+        [id, await hashPassword(password)],
       );
       if (!rowCount) return reply.code(404).send({ error: 'Agent introuvable' });
       return { ok: true };
@@ -132,7 +131,7 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       if (!validPassword(password)) return reply.code(400).send({ error: PASSWORD_ERROR });
       const { rowCount } = await pool.query(
         'UPDATE agents SET active = true, password_hash = $2, token_version = token_version + 1 WHERE id = $1 AND NOT active',
-        [id, await bcrypt.hash(password, 10)],
+        [id, await hashPassword(password)],
       );
       if (!rowCount) {
         const { rows } = await pool.query('SELECT 1 FROM agents WHERE id = $1', [id]);

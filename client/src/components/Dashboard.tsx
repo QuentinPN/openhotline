@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type DashboardStats } from '../lib/api';
-import { formatDuration, plural } from '../lib/format';
+import { formatDay, formatDuration, plural } from '../lib/format';
 
 const PERIODS = [
   { days: 7, label: '7 jours' },
@@ -12,8 +12,8 @@ const PERIODS = [
 type Point = { label: string; title: string; answered: number; missed: number };
 
 const pct = (n: number, total: number) => (total ? Math.round((n / total) * 100) : 0);
-const shortDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-const longDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const shortDay = (d: string) => formatDay(d, { day: 'numeric', month: 'short' });
+const longDay = (d: string) => formatDay(d, { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** Regroupe par semaine au-delà de 3 mois (sinon les colonnes deviennent illisibles). */
 function dayPoints(s: DashboardStats): Point[] {

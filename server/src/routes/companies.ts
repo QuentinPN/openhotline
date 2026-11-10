@@ -1,14 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { assertValidParent, lockHierarchy } from '../companyTree.js';
 import { pool } from '../db.js';
-import { normalizeNumber } from '../phone.js';
+import { cleanEmails } from '../emails.js';
+import { normalizeNumbers } from '../phone.js';
 import { realtime } from '../realtime.js';
 
 type CompanyBody = { name: string; parent_id?: number | null; phones?: string[]; report_emails?: string[]; notes?: string; priority?: boolean };
 
 type Queryable = Parameters<typeof assertValidParent>[0];
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Sociétés clientes : sociétés mères et leurs filiales (deux niveaux). */
 export async function companyRoutes(app: FastifyInstance) {
@@ -29,13 +28,11 @@ export async function companyRoutes(app: FastifyInstance) {
     if (!name) throw new Error('Nom requis');
     const parentId = b?.parent_id ? Number(b.parent_id) : null;
     if (parentId) await assertValidParent(db, id, parentId);
-    const emails = [...new Set((b?.report_emails ?? []).map((e) => e.trim()).filter(Boolean))];
-    const bad = emails.find((e) => !EMAIL.test(e));
-    if (bad) throw new Error(`Adresse e-mail invalide : ${bad}`);
+    const emails = cleanEmails(b?.report_emails ?? []);
     return {
       name,
       parentId,
-      phones: [...new Set((b?.phones ?? []).map(normalizeNumber).filter((p): p is string => !!p))],
+      phones: normalizeNumbers(b?.phones ?? []),
       emails: parentId ? [] : emails, // les rapports sont adressés aux sociétés mères
       notes: b?.notes?.trim() || null,
       priority: !!b?.priority,

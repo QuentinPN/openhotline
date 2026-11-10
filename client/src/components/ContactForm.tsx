@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Company, type Contact } from '../lib/api';
-import { formatNumber } from '../lib/format';
+import { formatNumber, splitList } from '../lib/format';
 import { CompanySelect } from './Companies';
 
 type Props = { initial: Partial<Contact>; onClose: () => void; onSaved: (c: Contact) => void };
@@ -23,7 +23,7 @@ export function ContactForm({ initial, onClose, onSaved }: Props) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const body = { ...form, phones: form.phones.split(/[\n,;]/).map((p) => p.trim()).filter(Boolean) };
+    const body = { ...form, phones: splitList(form.phones) };
     try {
       const saved = initial.id
         ? await api<Contact>(`/contacts/${initial.id}`, { method: 'PUT', body })

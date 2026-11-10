@@ -1,7 +1,7 @@
 import { Building2, CornerDownRight, FileUp, Mail, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Company } from '../lib/api';
-import { formatNumber, plural } from '../lib/format';
+import { formatNumber, plural, splitList } from '../lib/format';
 import { ImportDialog } from './ImportDialog';
 
 /** Liste déroulante des sociétés, filiales rangées sous leur société mère. */
@@ -49,11 +49,10 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
     priority: initial.priority ?? false,
   });
   const [error, setError] = useState('');
-  const split = (s: string) => s.split(/[\n,;]/).map((x) => x.trim()).filter(Boolean);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const body = { ...form, phones: split(form.phones), report_emails: split(form.report_emails) };
+    const body = { ...form, phones: splitList(form.phones), report_emails: splitList(form.report_emails) };
     try {
       if (initial.id) await api(`/companies/${initial.id}`, { method: 'PUT', body });
       else await api('/companies', { body });

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { assertValidParent } from '../companyTree.js';
 import { pool } from '../db.js';
-import { normalizeNumber } from '../phone.js';
+import { normalizeNumbers } from '../phone.js';
 import { realtime } from '../realtime.js';
 
 /**
@@ -135,7 +135,7 @@ export async function importRoutes(app: FastifyInstance) {
         await db.query('SAVEPOINT r');
         const before = { ...res };
         try {
-          const phones = [...new Set(r.phones.map(normalizeNumber).filter((p): p is string => !!p))];
+          const phones = normalizeNumbers(r.phones);
           if (r.phones.length && !phones.length) throw new Error(`numéro illisible : ${r.phones.join(' ')}`);
 
           let parentId: number | null = null;
