@@ -26,6 +26,7 @@ beforeEach(() => {
   g.location = { reload() {}, href: 'http://localhost/' };
   g.window = {
     addEventListener() {},
+    removeEventListener() {},
     setTimeout: (fn: () => void, ms: number) => (timers.push({ fn, ms, id: nextId }), nextId++),
     clearTimeout: (id: number) => {
       const i = timers.findIndex((t) => t.id === id);

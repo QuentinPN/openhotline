@@ -237,7 +237,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
     const active = call.state === 'active';
     return (
       <div className="phone-card">
-        <p className="muted">{active ? (call.held ? 'En attente' : 'En communication') : 'Appel en cours…'}</p>
+        <p className="muted">{active ? (call.held ? 'En attente' : 'En communication') : call.ringing ? 'Sonne…' : 'Appel en cours…'}</p>
         <h2 className="caller">{who ?? numberLabel}</h2>
         {who && <p className="caller-sub">{numberLabel}</p>}
         <p className="timer">{active && call.answeredAt ? formatClock(now - call.answeredAt) : '··'}</p>

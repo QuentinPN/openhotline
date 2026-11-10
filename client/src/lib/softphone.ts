@@ -13,7 +13,7 @@ import type { SipConfig } from './api';
 import { createBackoff } from './backoff';
 import { toDialable } from './format';
 import { logger } from './logger';
-import { callErrorMessage } from './sipErrors';
+import { callErrorMessage, sipStatusMessage } from './sipErrors';
 
 /** Journaux de SIP.js renvoyés vers le journal de l'appli (trace = messages SIP complets). */
 const sipLog = (level: string, category: string, _label: string | undefined, content: string) => {
@@ -32,6 +32,8 @@ export type PhoneCall = {
   answeredAt: number | null;
   muted: boolean;
   held: boolean;
+  /** Appel sortant : le correspondant sonne (180/183 reçu) */
+  ringing?: boolean;
 };
 
 export type PhoneState = { registered: boolean; call: PhoneCall | null; error: string | null };
@@ -51,6 +53,16 @@ export class Softphone {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   // Attente/transfert en cours : évite les doubles REFER / re-INVITE simultanés
   private controlBusy = false;
+
+  // Retour du réseau : on n’attend pas la fin du délai de reconnexion
+  private onOnline = () => {
+    if (this.stopped || this.ua.isConnected()) return;
+    logger.info('Réseau rétabli, reconnexion immédiate');
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.backoff.reset();
+    this.scheduleReconnect(0);
+  };
 
   constructor(private cfg: SipConfig, private onChange: (s: PhoneState) => void) {
     this.audio.autoplay = true;
@@ -86,6 +98,7 @@ export class Softphone {
       // Inscription perdue (rafraîchissement raté) alors que le WebSocket reste connecté : on réessaie
       if (s === RegistererState.Unregistered && !this.stopped) this.scheduleReconnect();
     });
+    window.addEventListener('online', this.onOnline);
   }
 
   async start() {
@@ -127,18 +140,19 @@ export class Softphone {
   }
 
   /** Nouvelle tentative (reconnexion ou inscription) avec délai croissant, jusqu'au succès (ou à l'arrêt). */
-  private scheduleReconnect() {
+  private scheduleReconnect(delay = this.backoff.next()) {
     if (this.stopped || this.retryTimer) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       if (this.stopped) return;
       if (this.ua.isConnected()) this.register();
       else this.ua.reconnect().catch(() => this.scheduleReconnect());
-    }, this.backoff.next());
+    }, delay);
   }
 
   async stop() {
     this.stopped = true;
+    window.removeEventListener('online', this.onOnline);
     clearTimeout(this.retryTimer);
     this.hangup(); // ne pas laisser un correspondant en attente (déconnexion, démontage)
     await this.registerer.unregister().catch(() => {});
@@ -159,11 +173,26 @@ export class Softphone {
     });
     logger.info('Appel sortant', { number: target });
     this.track(inviter, { state: 'calling', direction: 'out', number: input, displayName: '' });
-    await inviter.invite().catch((e) => {
-      logger.error('Appel sortant impossible', { number: target, error: String(e) });
-      this.set({ error: callErrorMessage(e) });
-      this.end();
-    });
+    await inviter
+      .invite({
+        requestDelegate: {
+          onProgress: () => this.setCall({ ringing: true }),
+          onReject: (res) => {
+            const code = res.message.statusCode ?? 0;
+            // 487 : réponse au CANCEL de l'agent lui-même (raccroché avant la réponse), pas une erreur
+            if (code !== 487) {
+              logger.warn('Appel sortant refusé', { number: target, code, reason: res.message.reasonPhrase });
+              this.set({ error: sipStatusMessage(code) });
+            }
+            this.end();
+          },
+        },
+      })
+      .catch((e) => {
+        logger.error('Appel sortant impossible', { number: target, error: String(e) });
+        this.set({ error: callErrorMessage(e) });
+        this.end();
+      });
   }
 
   async answer() {
@@ -249,10 +278,23 @@ export class Softphone {
     this.controlBusy = false;
     this.state = { ...this.state, error: null };
     this.set({ call: { ...call, answeredAt: null, muted: false, held: false } });
+    // Surveillance du média : transport coupé et BYE perdu, l'appel resterait « actif » et bloquerait la ligne
+    let stopWatch = () => {};
     session.stateChange.addListener((s) => {
       logger.debug(`Appel : ${s}`);
       if (s === SessionState.Established) {
         logger.info('En communication');
+        const pc = this.sdh?.peerConnection;
+        if (pc) {
+          const onIce = () => {
+            if (pc.iceConnectionState !== 'failed' || this.session !== session) return;
+            logger.warn('Média perdu (ICE en échec) : appel terminé');
+            this.hangup();
+            this.end();
+          };
+          pc.addEventListener('iceconnectionstatechange', onIce);
+          stopWatch = () => pc.removeEventListener('iceconnectionstatechange', onIce);
+        }
         const remote = this.sdh?.remoteMediaStream;
         if (remote) {
           this.audio.srcObject = remote;
@@ -261,6 +303,7 @@ export class Softphone {
         this.setCall({ state: 'active', answeredAt: Date.now() });
       } else if (s === SessionState.Terminated) {
         logger.info('Appel terminé');
+        stopWatch();
         this.end();
       }
     });
