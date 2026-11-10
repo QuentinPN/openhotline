@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { api, type DashboardStats } from '../lib/api';
 import { formatDay, formatDuration, plural, pluralize } from '../lib/format';
+import { Tabs } from './Tabs';
 
 const PERIODS = [
-  { days: 7, label: '7 jours' },
-  { days: 30, label: '30 jours' },
-  { days: 90, label: '3 mois' },
-  { days: 365, label: '12 mois' },
-];
+  { id: 7, label: '7 jours' },
+  { id: 30, label: '30 jours' },
+  { id: 90, label: '3 mois' },
+  { id: 365, label: '12 mois' },
+] as const;
 
 type Point = { label: string; title: string; answered: number; missed: number };
 
@@ -98,11 +99,7 @@ function TopCallers({ top }: { top: DashboardStats['top'] }) {
     <section className="card stack">
       <div className="row wrap">
         <h2 className="grow">Qui appelle le plus</h2>
-        <div className="tabs" role="tablist">
-          {TOP_TABS.map((t) => (
-            <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>{t.label}</button>
-          ))}
-        </div>
+        <Tabs options={TOP_TABS} value={tab} onChange={setTab} label="Regrouper par" />
       </div>
       {rows.length === 0 ? (
         <p className="muted small">
@@ -133,7 +130,7 @@ function Legend() {
 }
 
 export function Dashboard() {
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState<number>(30);
   const [s, setS] = useState<DashboardStats | null>(null);
   const [error, setError] = useState('');
 
@@ -150,16 +147,7 @@ export function Dashboard() {
 
   return (
     <div className="stack dashboard">
-      <div className="page-head">
-        <h1>Statistiques</h1>
-        <div className="tabs" role="tablist" aria-label="Période">
-          {PERIODS.map((p) => (
-            <button key={p.days} role="tab" aria-selected={days === p.days} className={days === p.days ? 'active' : ''} onClick={() => setDays(p.days)}>
-              {p.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <Tabs options={PERIODS} value={days} onChange={setDays} label="Période" />
       {error && <p className="error">{error}</p>}
       {!s || !k ? (
         !error && <p className="muted">Chargement…</p>

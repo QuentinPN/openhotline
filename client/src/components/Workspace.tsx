@@ -1,4 +1,4 @@
-import { AlertTriangle, BarChart3, BookUser, History, Keyboard, LogOut, Phone, Settings as SettingsIcon, Users } from 'lucide-react';
+import { AlertTriangle, BarChart3, BookUser, History, LogOut, Phone, Settings as SettingsIcon, UserRound, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBase, setCallActive, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
 import { notify } from '../lib/dialogs';
@@ -8,10 +8,11 @@ import { android } from '../lib/native';
 import { connectRealtime } from '../lib/realtime';
 import { startRingtone, stopRingtone } from '../lib/ringtone';
 import { Softphone, type PhoneState } from '../lib/softphone';
+import { confirmLeave } from '../lib/unsaved';
+import { AccountDialog } from './AccountDialog';
 import { CallDetailPanel } from './CallDetailPanel';
-import { CallHistory } from './CallHistory';
+import { CallHistory, type CallFilter } from './CallHistory';
 import { Companies } from './Companies';
-import { DownloadLinks } from './DownloadLinks';
 import { ContactForm } from './ContactForm';
 import { Dashboard } from './Dashboard';
 import { Contacts } from './Contacts';
@@ -19,15 +20,30 @@ import { PhonePanel } from './PhonePanel';
 import { Reports } from './Reports';
 import { Supervision } from './Supervision';
 import { LogsViewer } from './LogsViewer';
+import { PageHeader } from './PageHeader';
 import { Settings } from './Settings';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { Team } from './Team';
+import { Tabs } from './Tabs';
 import { TeamStrip } from './TeamStrip';
 
 type View = 'history' | 'contacts' | 'stats' | 'team' | 'settings' | 'phone';
 
 /** Même seuil que la mise en page mobile de styles.css */
 const MOBILE_QUERY = '(max-width: 900px)';
+
+const CONTACTS_TABS = [
+  { id: 'contacts', label: 'Contacts' },
+  { id: 'companies', label: 'Sociétés' },
+] as const;
+const STATS_TABS = [
+  { id: 'dashboard', label: 'Tableau de bord' },
+  { id: 'reports', label: 'Rapports mensuels' },
+] as const;
+const SETTINGS_TABS = [
+  { id: 'settings', label: 'Réglages' },
+  { id: 'logs', label: 'Journaux techniques' },
+] as const;
 
 export function Workspace({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
   const me = session.agent;
@@ -43,6 +59,8 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const [selectedCallId, setSelectedCallId] = useState<number | null>(null);
   const [contactDraft, setContactDraft] = useState<Partial<Contact> | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<CallFilter>('all');
   const [categories, setCategories] = useState<string[]>([]);
   const [contactsTab, setContactsTab] = useState<'contacts' | 'companies'>('contacts');
   const [companyFilter, setCompanyFilter] = useState<number | null>(null);
@@ -228,15 +246,29 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   };
   const addContact = (number?: string | null) => setContactDraft({ phones: number ? [number] : [] });
   const busyAgentIds = new Set(Object.values(liveCalls).filter((c) => c.status === 'answered').map((c) => c.agent_id));
-  // Changer de page referme le détail d'appel, qui sinon masque la nouvelle page
-  const go = (v: View) => {
-    setView(v);
-    setSelectedCallId(null);
+  // Quitter une page demande confirmation si des modifications n'y sont pas enregistrées (Réglages)
+  const guarded = (action: () => void) => void confirmLeave().then((ok) => ok && action());
+  // Changer de page referme le détail d'appel, qui sinon masque la nouvelle page.
+  // Rester sur la même page ne quitte rien : pas de confirmation (Réglages reste affiché avec ses modifications).
+  const go = (v: View, then?: () => void) => {
+    const open = () => {
+      setView(v);
+      setSelectedCallId(null);
+      then?.();
+    };
+    if (v === view) open();
+    else guarded(open);
   };
-  const logout = () => {
-    phoneRef.current?.hangup();
-    android?.onLogout();
-    onLogout();
+  const logout = () =>
+    guarded(() => {
+      phoneRef.current?.hangup();
+      android?.onLogout();
+      onLogout();
+    });
+  // Le badge « à rappeler » mène directement à la liste correspondante
+  const openNav = (v: View, e: React.MouseEvent) => {
+    const toCallbacks = v === 'history' && !!(e.target as HTMLElement).closest('.badge');
+    go(v, toCallbacks ? () => setHistoryFilter('callback') : undefined);
   };
 
   // Une seule pastille d'état, la cause la plus probable d'abord ; pas de rouge pendant la connexion (état normal au démarrage)
@@ -264,18 +296,17 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
         </div>
         <nav>
           {nav.map((n) => (
-            <button key={n.id} className={`nav-item ${view === n.id ? 'active' : ''}`} onClick={() => go(n.id)}>
+            <button key={n.id} className={`nav-item ${view === n.id ? 'active' : ''}`} onClick={(e) => openNav(n.id, e)}>
               <n.icon size={18} /> {n.label}
-              {!!n.badge && <span className="badge">{n.badge}</span>}
+              {!!n.badge && <span className="badge" title="Voir les appels à rappeler">{n.badge}</span>}
             </button>
           ))}
         </nav>
-        <DownloadLinks />
         <div className="sidebar-foot">
-          <div className="me">
+          <button className="me" onClick={() => setShowAccount(true)} title="Mon compte">
             <strong>{me.display_name}</strong>
             <span className="muted small">@{me.username}</span>
-          </div>
+          </button>
           <button className="icon-btn" title="Se déconnecter" onClick={logout}>
             <LogOut size={18} />
           </button>
@@ -305,14 +336,10 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             <span className={`chip ${lineStatus.cls}`} role={lineStatus.cls === 'ko' ? 'alert' : undefined}>
               <span className="dot" /> {lineStatus.text}
             </span>
-            <button className="icon-btn kbd-only" title="Raccourcis clavier (?)" onClick={openShortcuts}><Keyboard size={18} /></button>
-            {/* Sur mobile, la barre latérale (et son bouton de déconnexion) est masquée */}
-            <span className="only-mobile mobile-me">
-              <span className="muted small">{me.display_name}</span>
-              <button className="icon-btn" title="Se déconnecter" aria-label="Se déconnecter" onClick={logout}>
-                <LogOut size={18} />
-              </button>
-            </span>
+            {/* Sur mobile, la barre latérale (et « Mon compte ») est masquée */}
+            <button className="only-mobile mobile-me link" onClick={() => setShowAccount(true)} aria-label="Mon compte">
+              <UserRound size={18} /> {me.display_name}
+            </button>
           </div>
         </header>
 
@@ -329,6 +356,8 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
             <CallHistory
               lastCallEvent={lastCallEvent}
               stats={stats}
+              filter={historyFilter}
+              onFilter={setHistoryFilter}
               selectedId={selectedCallId}
               onSelect={setSelectedCallId}
               onCallBack={callBack}
@@ -339,22 +368,17 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           )}
           {view === 'stats' && (
             <div className="stack">
-              <div className="tabs no-print" role="tablist">
-                <button role="tab" aria-selected={statsTab === 'dashboard'} className={statsTab === 'dashboard' ? 'active' : ''} onClick={() => setStatsTab('dashboard')}>Tableau de bord</button>
-                <button role="tab" aria-selected={statsTab === 'reports'} className={statsTab === 'reports' ? 'active' : ''} onClick={() => setStatsTab('reports')}>Rapports mensuels</button>
-              </div>
+              <PageHeader title="Statistiques" className="no-print">
+                <Tabs variant="subnav" options={STATS_TABS} value={statsTab} onChange={setStatsTab} label="Statistiques" />
+              </PageHeader>
               {statsTab === 'dashboard' ? <Dashboard /> : <Reports me={me} />}
             </div>
           )}
           {view === 'contacts' && (
             <div className="stack">
-              <div className="page-head">
-                <h1>{contactsTab === 'contacts' ? 'Contacts' : 'Sociétés'}</h1>
-                <div className="tabs" role="tablist">
-                  <button role="tab" aria-selected={contactsTab === 'contacts'} className={contactsTab === 'contacts' ? 'active' : ''} onClick={() => setContactsTab('contacts')}>Contacts</button>
-                  <button role="tab" aria-selected={contactsTab === 'companies'} className={contactsTab === 'companies' ? 'active' : ''} onClick={() => setContactsTab('companies')}>Sociétés</button>
-                </div>
-              </div>
+              <PageHeader title="Contacts">
+                <Tabs variant="subnav" options={CONTACTS_TABS} value={contactsTab} onChange={setContactsTab} label="Carnet" />
+              </PageHeader>
               {contactsTab === 'contacts' ? (
                 <Contacts
                   version={contactsVersion}
@@ -379,20 +403,18 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           )}
           {view === 'settings' && (
             <div className="stack">
-              {me.is_admin && (
-                <div className="tabs" role="tablist">
-                  <button role="tab" aria-selected={settingsTab === 'settings'} className={settingsTab === 'settings' ? 'active' : ''} onClick={() => setSettingsTab('settings')}>Réglages</button>
-                  <button role="tab" aria-selected={settingsTab === 'logs'} className={settingsTab === 'logs' ? 'active' : ''} onClick={() => setSettingsTab('logs')}>Journaux techniques</button>
-                </div>
-              )}
+              <PageHeader title="Réglages">
+                {me.is_admin && (
+                  <Tabs variant="subnav" options={SETTINGS_TABS} value={settingsTab} onChange={(t) => t !== settingsTab && guarded(() => setSettingsTab(t))} label="Réglages" />
+                )}
+              </PageHeader>
               {settingsTab === 'logs' && me.is_admin ? <LogsViewer /> : <Settings isAdmin={me.is_admin} />}
             </div>
           )}
           {view === 'team' && (
-            <div className="stack">
-              <Supervision liveCalls={Object.values(liveCalls)} agents={agents} />
-              <Team me={me} agents={agents} busyIds={busyAgentIds} onChanged={loadAgents} />
-            </div>
+            <Team me={me} agents={agents} busyIds={busyAgentIds} onChanged={loadAgents}>
+              <Supervision liveCalls={Object.values(liveCalls)} agents={agents} meId={me.id} />
+            </Team>
           )}
         </div>
 
@@ -426,7 +448,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
 
       <nav className="tabbar">
         {[...nav, { id: 'phone' as View, label: 'Téléphone', icon: Phone, badge: undefined }].map((n) => (
-          <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}>
+          <button key={n.id} className={view === n.id ? 'active' : ''} onClick={(e) => openNav(n.id, e)}>
             <n.icon size={20} />
             <span>{n.label}</span>
             {!!n.badge && <span className="badge">{n.badge}</span>}
@@ -435,6 +457,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
       </nav>
 
       {showShortcuts && <ShortcutsHelp onClose={() => setShowShortcuts(false)} />}
+      {showAccount && <AccountDialog me={me} onClose={() => setShowAccount(false)} onLogout={logout} />}
       {contactDraft && (
         <ContactForm initial={contactDraft} onClose={() => setContactDraft(null)} onSaved={() => setContactDraft(null)} />
       )}

@@ -2,9 +2,10 @@ import { Maximize2, Minimize2, Star } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Agent, Call } from '../lib/api';
 import { formatClock, formatNumber, pluralize } from '../lib/format';
+import { presenceLabel } from './Team';
 
 /** Écran de supervision en direct : appelants en attente, conversations en cours, état de l'équipe. */
-export function Supervision({ liveCalls, agents }: { liveCalls: Call[]; agents: Agent[] }) {
+export function Supervision({ liveCalls, agents, meId }: { liveCalls: Call[]; agents: Agent[]; meId: number }) {
   const [now, setNow] = useState(Date.now());
   const [full, setFull] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -24,13 +25,11 @@ export function Supervision({ liveCalls, agents }: { liveCalls: Call[]; agents: 
     .sort((a, b) => Number(b.priority) - Number(a.priority) || a.started_at.localeCompare(b.started_at));
   const talking = liveCalls.filter((c) => c.status === 'answered');
   const busyIds = new Set(talking.map((c) => c.agent_id));
-  const wrap = (a: Agent) => !!a.wrapUntil && new Date(a.wrapUntil).getTime() > now;
-  const count = {
-    free: agents.filter((a) => a.online && a.status === 'available' && !busyIds.has(a.id) && !wrap(a)).length,
-    talking: busyIds.size,
-    pause: agents.filter((a) => a.online && a.status === 'pause').length,
-    off: agents.filter((a) => !a.online).length,
-  };
+  // Même état que dans la liste Équipe et la colonne Collègues (après-appel compté avec les pauses)
+  const presence = (a: Agent) => presenceLabel(a, busyIds.has(a.id)).cls;
+  const countOf = (cls: string) => agents.filter((a) => presence(a) === cls).length;
+  const count = { free: countOf('available'), talking: busyIds.size, pause: countOf('pause'), off: countOf('off') };
+  const meFree = agents.some((a) => a.id === meId && presence(a) === 'available');
   const elapsed = (iso: string | null) => (iso ? formatClock(now - new Date(iso).getTime()) : '');
   const who = (c: Call) => c.contact_name ?? formatNumber(c.number);
 
@@ -49,7 +48,7 @@ export function Supervision({ liveCalls, agents }: { liveCalls: Call[]; agents: 
       <div className="sup-counters">
         <div className={waiting.length ? 'alert' : ''}><strong>{waiting.length}</strong><span>en attente</span></div>
         <div><strong>{count.talking}</strong><span>en ligne</span></div>
-        <div className="good"><strong>{count.free}</strong><span>{pluralize(count.free, 'disponible')}</span></div>
+        <div className="good"><strong>{count.free}</strong><span>{pluralize(count.free, 'disponible')}{meFree && ' (dont vous)'}</span></div>
         <div><strong>{count.pause}</strong><span>en pause</span></div>
         <div><strong>{count.off}</strong><span>hors ligne</span></div>
       </div>

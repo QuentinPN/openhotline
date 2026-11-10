@@ -18,6 +18,7 @@ import { lookupLabel } from '../lib/callerLabel';
 import { formatClock, formatDate, formatNumber } from '../lib/format';
 import { startRingtone } from '../lib/ringtone';
 import type { PhoneState, Softphone } from '../lib/softphone';
+import { notifyError } from '../lib/dialogs';
 import { CategoryPicker } from './CategoryPicker';
 
 type Props = {
@@ -294,18 +295,11 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
           </div>
         )}
 
-        <div className="key-hint">
-          <button className="round-btn danger big hangup" onClick={() => sp()?.hangup()} aria-label="Raccrocher (F8)">
-            <PhoneOff size={30} />
-          </button>
-          <kbd>F8</kbd>
-        </div>
-
         {active && myCall && categories.length > 0 && (
           <CategoryPicker
             categories={categories}
             value={myCall.category}
-            onChange={(c) => void api(`/calls/${myCall.id}/category`, { method: 'PUT', body: { category: c } })}
+            onChange={(c) => void api(`/calls/${myCall.id}/category`, { method: 'PUT', body: { category: c } }).catch(notifyError)}
           />
         )}
 
@@ -334,6 +328,14 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
             )}
           </div>
         )}
+
+        {/* Raccrocher en dernier : on remplit motif et note sans passer par le bouton le plus risqué */}
+        <div className="key-hint">
+          <button className="round-btn danger big hangup" onClick={() => sp()?.hangup()} aria-label="Raccrocher (F8)">
+            <PhoneOff size={30} />
+          </button>
+          <kbd>F8</kbd>
+        </div>
       </div>
     );
   }

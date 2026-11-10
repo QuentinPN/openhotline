@@ -64,7 +64,6 @@ label.check input { width: auto; }
 .small { font-size: 0.83rem; }
 .center { text-align: center; justify-self: center; }
 .nowrap { white-space: nowrap; }
-.only-mobile { display: none; }
 .error { color: var(--danger); margin: 0; font-size: 0.9rem; }
 .ok-text { color: var(--success); }
 .empty { color: var(--muted); text-align: center; padding: 40px 0; }
@@ -99,6 +98,8 @@ label.check input { width: auto; }
 .row.end { justify-content: flex-end; }
 .stack { display: grid; gap: 16px; align-content: start; }
 .grow { flex: 1; min-width: 0; }
+/* Après les classes de boutons et de liens, pour l'emporter sur leur display */
+.only-mobile { display: none; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
 
 /* ------------------------------------------------------------ Connexion */
@@ -132,7 +133,8 @@ label.check input { width: auto; }
   background: var(--danger); color: var(--on-fill); font-size: 0.78rem; text-align: center;
 }
 .sidebar-foot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 8px; }
-.me { flex: 1; display: grid; min-width: 0; }
+.me { flex: 1; display: grid; min-width: 0; border: 0; background: none; text-align: left; padding: 6px 8px; border-radius: 8px; }
+.me:hover { background: var(--surface-2); }
 
 .main { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 .topbar {
@@ -165,15 +167,25 @@ label.check input { width: auto; }
 .toast.error { background: var(--danger); color: var(--on-fill); }
 
 /* ------------------------------------------------------------ Listes */
+.page-header { display: grid; gap: 12px; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+/* Sous-onglets de navigation (soulignés), distincts des pastilles de filtre (.tabs) */
+.subnav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); }
+.subnav button { border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; padding: 8px 12px; color: var(--muted); font-weight: 500; }
+.subnav button:hover { color: var(--text); }
+.subnav button.active { color: var(--accent); border-bottom-color: var(--accent); }
+.toolbar-sep { width: 1px; align-self: stretch; background: var(--border); }
 .stats { display: flex; gap: 8px; flex-wrap: wrap; }
-.stats div {
+.stats > * {
   display: grid; padding: 8px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   min-width: 96px;
 }
 .stats strong { font-size: 1.15rem; }
 .stats span { font-size: 0.78rem; color: var(--muted); }
 .stats .warn strong { color: var(--danger); }
+.stats button { text-align: left; }
+.stats button:hover { border-color: var(--accent); }
+.stats button.active { border-color: var(--accent); background: var(--accent-soft); }
 
 .toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -268,8 +280,6 @@ label.check input { width: auto; }
 
 /* ------------------------------------------------------------ Téléchargements */
 .downloads { display: grid; gap: 4px; font-size: 0.83rem; }
-.sidebar .downloads { margin-top: auto; padding: 0 8px; }
-.sidebar .downloads + .sidebar-foot { margin-top: 8px; }
 .downloads a { color: var(--accent); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .downloads a:hover { text-decoration: underline; }
 .login-card .downloads { justify-items: center; border-top: 1px solid var(--border); padding-top: 12px; }
@@ -289,7 +299,7 @@ kbd {
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 fieldset.card { border: 1px solid var(--border); padding: 16px; }
 .settings h2 { font-size: 1.05rem; }
-.status-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 99px; font-weight: 600; font-size: 0.9rem; }
+.status-pill { justify-self: start; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 99px; font-weight: 600; font-size: 0.9rem; }
 .status-pill.open { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
 .status-pill.closed { background: var(--danger-soft); color: var(--danger); }
 .week { display: grid; gap: 4px; }
@@ -305,6 +315,9 @@ fieldset.card { border: 1px solid var(--border); padding: 16px; }
 .chips .icon-btn { width: 26px; height: 26px; }
 label.inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 400; }
 label.inline input { width: 80px; }
+.settings-toc { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.chips.readonly li { padding: 4px 10px; }
+.readonly-line { margin: 0; }
 .save-bar {
   position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap;
   padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
@@ -339,6 +352,7 @@ details summary { cursor: pointer; color: var(--accent); }
   .only-mobile { display: inline; }
   .mobile-me { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
   .tabbar button { position: relative; }
+  .toolbar-sep { display: none; }
   .toasts { bottom: calc(72px + env(safe-area-inset-bottom)); }
   .call-bar {
     display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 16px; border: 0;

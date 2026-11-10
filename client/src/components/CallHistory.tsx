@@ -7,21 +7,29 @@ import { notifyError } from '../lib/dialogs';
 import { canFollowUp } from '../lib/followUp';
 import { formatDate, formatDuration, formatNumber } from '../lib/format';
 import { LoadError } from './LoadError';
+import { PageHeader } from './PageHeader';
+import { Tabs } from './Tabs';
 
-type Filter = 'all' | 'callback' | 'mine' | 'voicemail' | 'missed' | 'inbound' | 'outbound';
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'Tous' },
+export type CallFilter = 'all' | 'callback' | 'mine' | 'voicemail' | 'missed' | 'inbound' | 'outbound';
+type Filter = CallFilter;
+// Deux groupes : ce qui reste à traiter, puis la consultation de l'historique
+const TODO_FILTERS = [
   { id: 'callback', label: 'À rappeler' },
   { id: 'mine', label: 'Mes rappels' },
   { id: 'voicemail', label: 'Messages vocaux' },
+] as const;
+const HISTORY_FILTERS = [
+  { id: 'all', label: 'Tous' },
   { id: 'missed', label: 'Manqués' },
   { id: 'inbound', label: 'Entrants' },
   { id: 'outbound', label: 'Sortants' },
-];
+] as const;
 
 type Props = {
   lastCallEvent: Call | null;
   stats: Stats | null;
+  filter: Filter;
+  onFilter: (f: Filter) => void;
   selectedId: number | null;
   onSelect: (id: number) => void;
   onCallBack: (c: Call) => void;
@@ -68,8 +76,7 @@ function matches(c: Call, f: Filter, me: Me, category: string) {
   return true;
 }
 
-export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCallBack, onAddContact, me, categories }: Props) {
-  const [filter, setFilter] = useState<Filter>('all');
+export function CallHistory({ lastCallEvent, stats, filter, onFilter, selectedId, onSelect, onCallBack, onAddContact, me, categories }: Props) {
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('');
   const [calls, setCalls] = useState<Call[]>([]);
@@ -111,26 +118,29 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <h1>Appels</h1>
-        {stats && (
+      <PageHeader
+        title="Appels"
+        actions={stats && (
           <div className="stats">
             <div><strong>{stats.inbound}</strong><span>reçus aujourd'hui</span></div>
             <div><strong>{stats.answered}</strong><span>décrochés</span></div>
-            <div><strong>{stats.voicemails}</strong><span>messages vocaux</span></div>
-            <div className={stats.to_callback ? 'warn' : ''}><strong>{stats.to_callback}</strong><span>à rappeler</span></div>
+            {/* Les compteurs « à traiter » ouvrent la liste correspondante */}
+            <button className={filter === 'voicemail' ? 'active' : ''} onClick={() => onFilter('voicemail')}>
+              <strong>{stats.voicemails}</strong><span>messages vocaux</span>
+            </button>
+            <button className={`${stats.to_callback ? 'warn' : ''} ${filter === 'callback' ? 'active' : ''}`} onClick={() => onFilter('callback')}>
+              <strong>{stats.to_callback}</strong><span>à rappeler</span>
+            </button>
             <div><strong>{formatDuration(stats.avg_wait)}</strong><span>attente moy.</span></div>
           </div>
         )}
-      </div>
+      />
 
       <div className="toolbar">
-        <div className="tabs" role="tablist">
-          {FILTERS.map((f) => (
-            <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
-              {f.label}
-            </button>
-          ))}
+        <div className="row wrap">
+          <Tabs options={TODO_FILTERS} value={filter} onChange={onFilter} label="À traiter" />
+          <span className="toolbar-sep" aria-hidden />
+          <Tabs options={HISTORY_FILTERS} value={filter} onChange={onFilter} label="Historique" />
         </div>
         <div className="row wrap">
           {categories.length > 0 && (

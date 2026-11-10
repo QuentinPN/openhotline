@@ -1,9 +1,11 @@
 import { KeyRound, RotateCcw, Trash2, UserPlus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api, PASSWORD_MIN_LENGTH, type Agent, type Me } from '../lib/api';
 import { askPassword, confirmDialog, notify, notifyError } from '../lib/dialogs';
+import { PageHeader } from './PageHeader';
 
-type Props = { me: Me; agents: Agent[]; busyIds: Set<number | null>; onChanged: () => void };
+/** Supervision affichée sous le titre de la page */
+type Props = { me: Me; agents: Agent[]; busyIds: Set<number | null>; onChanged: () => void; children?: ReactNode };
 
 export function presenceLabel(a: Agent, busy: boolean) {
   if (!a.online) return { text: 'Hors ligne', cls: 'off' };
@@ -13,7 +15,17 @@ export function presenceLabel(a: Agent, busy: boolean) {
   return { text: 'Disponible', cls: 'available' };
 }
 
-export function Team({ me, agents, busyIds, onChanged }: Props) {
+/** Nouveau mot de passe : le sien (« Mon compte ») ou celui d'un collègue (administrateur). */
+export async function changePassword(a: Pick<Agent, 'id' | 'display_name'>, meId: number) {
+  const who = a.id === meId ? 'votre compte' : a.display_name;
+  const password = await askPassword({ title: `Nouveau mot de passe pour ${who}` });
+  if (!password) return;
+  api(`/agents/${a.id}/password`, { method: 'PUT', body: { password } })
+    .then(() => notify('Mot de passe modifié.', 'ok'))
+    .catch(notifyError);
+}
+
+export function Team({ me, agents, busyIds, onChanged, children }: Props) {
   const [form, setForm] = useState({ username: '', display_name: '', password: '', is_admin: false });
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
@@ -40,15 +52,6 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
     }
   };
 
-  const changePassword = async (a: Agent) => {
-    const who = a.id === me.id ? 'votre compte' : a.display_name;
-    const password = await askPassword({ title: `Nouveau mot de passe pour ${who}` });
-    if (!password) return;
-    api(`/agents/${a.id}/password`, { method: 'PUT', body: { password } })
-      .then(() => notify('Mot de passe modifié.', 'ok'))
-      .catch(notifyError);
-  };
-
   const reactivate = async (a: Agent) => {
     const password = await askPassword({
       title: `Réactiver le compte de ${a.display_name}`,
@@ -72,12 +75,11 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <h1>Équipe</h1>
-        {me.is_admin && (
-          <button className="btn primary" onClick={() => setOpen((v) => !v)}><UserPlus size={16} /> Ajouter un agent</button>
-        )}
-      </div>
+      <PageHeader
+        title="Équipe"
+        actions={me.is_admin && <button className="btn primary" onClick={() => setOpen((v) => !v)}><UserPlus size={16} /> Ajouter un agent</button>}
+      />
+      {children}
 
       {open && (
         <form className="card form-grid" onSubmit={create}>
@@ -103,7 +105,7 @@ export function Team({ me, agents, busyIds, onChanged }: Props) {
               </div>
               <span className={`presence ${p.cls}`}><span className="dot" /> {p.text}</span>
               {(me.is_admin || a.id === me.id) && (
-                <button className="icon-btn" title="Changer le mot de passe" onClick={() => changePassword(a)}><KeyRound size={18} /></button>
+                <button className="icon-btn" title="Changer le mot de passe" onClick={() => changePassword(a, me.id)}><KeyRound size={18} /></button>
               )}
               {me.is_admin && a.id !== me.id && (
                 <button className="icon-btn" title="Désactiver" onClick={() => remove(a)}><Trash2 size={18} /></button>

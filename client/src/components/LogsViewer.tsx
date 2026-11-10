@@ -2,6 +2,7 @@ import { Download, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, apiObjectUrl } from '../lib/api';
 import { activable } from '../lib/a11y';
+import { Tabs } from './Tabs';
 
 type LogEntry = { time: string; level: string; msg: string; mod?: string; agent?: string; source?: string; [k: string]: unknown };
 
@@ -12,6 +13,11 @@ const LEVELS = [
   { id: 'warn', label: 'Avertissements' },
   { id: 'error', label: 'Erreurs' },
 ];
+
+const FILES = [
+  { id: 'server', label: 'Serveur' },
+  { id: 'clients', label: 'Applis des agents' },
+] as const;
 
 const fmtTime = (iso: string) =>
   new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -64,10 +70,7 @@ export function LogsViewer() {
         reçu par l'appli, sonnerie affichée, erreurs). Le niveau de détail enregistré se règle dans Réglages.
       </p>
       <div className="toolbar">
-        <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={file === 'server'} className={file === 'server' ? 'active' : ''} onClick={() => setFile('server')}>Serveur</button>
-          <button role="tab" aria-selected={file === 'clients'} className={file === 'clients' ? 'active' : ''} onClick={() => setFile('clients')}>Applis des agents</button>
-        </div>
+        <Tabs options={FILES} value={file} onChange={setFile} label="Journal" />
         <div className="row wrap">
           <select className="select" value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Niveau minimum">
             {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
