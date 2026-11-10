@@ -128,6 +128,9 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
   };
 
   const who = lookup?.contact?.name ?? (call?.displayName && call.displayName !== call.number ? call.displayName : null);
+  // Société du contact, ou société dont c'est le standard
+  const companyName = lookup?.contact?.company_name ?? lookup?.company?.name ?? null;
+  const parentName = lookup?.contact?.parent_name ?? lookup?.company?.parent_name ?? null;
   const numberLabel = formatNumber(lookup?.number ?? call?.number);
 
   // ------------------------------------------------------------ Appel entrant
@@ -138,7 +141,12 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
         <p className="muted">Appel entrant</p>
         <h2 className="caller">{who ?? numberLabel}</h2>
         {who && <p className="caller-sub">{numberLabel}</p>}
-        {lookup?.contact?.company && <p className="caller-sub">{lookup.contact.company}</p>}
+        {companyName && (
+          <p className="caller-company">
+            {companyName}
+            {parentName && <span> · groupe {parentName}</span>}
+          </p>
+        )}
         {lookup?.lastCall && (
           <div className="last-call">
             <strong>Dernier appel</strong> {formatDate(lookup.lastCall.started_at)}
@@ -146,7 +154,7 @@ export function PhonePanel({ phone, softphone, myCall, agents, onAddContact, con
             {lookup.lastCall.last_note && <p>« {lookup.lastCall.last_note} »</p>}
           </div>
         )}
-        {!lookup?.contact && <p className="muted small">Numéro inconnu du carnet</p>}
+        {!lookup?.contact && !lookup?.company && <p className="muted small">Numéro inconnu du carnet</p>}
         <div className="answer-row">
           <div className="key-hint">
             <button className="round-btn danger" onClick={() => sp()?.hangup()} aria-label="Refuser (F8)">

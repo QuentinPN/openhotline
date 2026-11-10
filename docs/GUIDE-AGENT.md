@@ -25,7 +25,7 @@ Sur Android, le téléphone sonne même verrouillé : appuyez sur **Décrocher**
 
 Choisissez le **motif** de l'appel (panne, facturation…) d'un clic : il sert aux statistiques.
 Écrivez une **note** pendant l'appel : ce qui a été dit, suite à donner. Elle est enregistrée automatiquement quand vous raccrochez.
-Numéro inconnu ? **Ajouter au carnet** pour que tout le monde le reconnaisse la prochaine fois.
+Numéro inconnu ? **Ajouter au carnet** et choisissez sa **société** : tout le monde le reconnaîtra la prochaine fois, et ses appels compteront dans le rapport mensuel de sa société mère.
 
 ## Appeler
 Tapez le numéro au clavier, puis **F9** ou le bouton vert. Le correspondant voit le numéro de la hotline.

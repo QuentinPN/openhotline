@@ -203,6 +203,18 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
         </section>
 
         <section className="card stack">
+          <h2>Rapports mensuels</h2>
+          <label className="check">
+            <input type="checkbox" checked={s.reportsAuto} onChange={(e) => update({ reportsAuto: e.target.checked })} />
+            Envoyer automatiquement, le 1er de chaque mois, le rapport du mois écoulé à chaque société mère
+          </label>
+          <p className="muted small">
+            Destinataires : dans la fiche de chaque société mère (Contacts &gt; Sociétés). Les notes internes ne sont jamais envoyées.
+            {!saved.smtp && <strong> L'envoi d'e-mails n'est pas encore configuré sur le serveur (paramètres SMTP, voir le guide de mise en service).</strong>}
+          </p>
+        </section>
+
+        <section className="card stack">
           <h2>Motifs d'appel</h2>
           <p className="muted small">Proposés aux agents pendant l'appel, puis utilisés dans les statistiques.</p>
           <ul className="chips">

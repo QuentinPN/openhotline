@@ -14,18 +14,30 @@ export async function migrate() {
     WHERE ended_at IS NULL`);
 }
 
-/** Un appel avec le nom du contact et de l'agent, tel qu'envoyé aux clients. */
+/**
+ * Un appel avec le nom du contact, de sa société (et société mère) et de l'agent, tel qu'envoyé aux clients.
+ * La société est retrouvée par le numéro : celle du contact, sinon celle dont c'est le standard.
+ * Alias utilisables dans un WHERE : c (appel), ct (contact), co (société), par (société mère).
+ */
 export const CALL_SELECT = `
   SELECT c.*, a.display_name AS agent_name, cb.display_name AS callback_name, asg.display_name AS assigned_name,
-         ct.id AS contact_id, ct.name AS contact_name, ct.company AS contact_company,
+         ct.id AS contact_id, ct.name AS contact_name,
+         co.id AS company_id, co.name AS contact_company, par.id AS parent_id, par.name AS parent_name,
+         COALESCE(par.id, co.id) AS group_id,
          (SELECT count(*)::int FROM call_notes n WHERE n.call_id = c.id) AS notes_count
   FROM calls c
   LEFT JOIN agents a  ON a.id = c.agent_id
   LEFT JOIN agents cb ON cb.id = c.callback_by
   LEFT JOIN agents asg ON asg.id = c.assigned_to
   LEFT JOIN LATERAL (
-    SELECT id, name, company FROM contacts WHERE c.number = ANY(phones) LIMIT 1
-  ) ct ON true`;
+    SELECT id, name, company_id FROM contacts WHERE c.number = ANY(phones) LIMIT 1
+  ) ct ON true
+  LEFT JOIN LATERAL (
+    SELECT id, name, parent_id FROM companies
+    WHERE id = ct.company_id OR (ct.company_id IS NULL AND c.number = ANY(phones))
+    LIMIT 1
+  ) co ON true
+  LEFT JOIN companies par ON par.id = co.parent_id`;
 
 export async function getCall(id: number) {
   const { rows } = await pool.query(`${CALL_SELECT} WHERE c.id = $1`, [id]);

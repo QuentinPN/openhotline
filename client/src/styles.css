@@ -380,3 +380,29 @@ table.data td { padding: 7px 8px; border-bottom: 1px solid var(--grid, var(--bor
 .hbar-value { font-variant-numeric: tabular-nums; color: var(--muted); }
 details.card summary { cursor: pointer; color: var(--accent); }
 details.card table { margin-top: 10px; }
+
+/* ------------------------------------------------------------ Sociétés et rapports */
+.list-row.child { padding-left: 34px; background: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+.caller-company { margin: 0; font-weight: 600; }
+.caller-company span { font-weight: 400; color: var(--muted); }
+.hbars.wide-labels li { grid-template-columns: minmax(140px, 260px) 1fr auto; }
+.report-head { display: flex; align-items: center; gap: 12px; }
+.report-head h1 { font-size: 1.3rem; }
+.report-head p { margin: 2px 0 0; }
+.table-scroll { overflow-x: auto; }
+.notes-cell { white-space: pre-wrap; max-width: 320px; }
+
+/* Impression du rapport (Imprimer / PDF) : uniquement le contenu */
+@media print {
+  :root { color-scheme: light; --bg: #fff; --surface: #fff; --surface-2: #f2f4f5; --text: #000; --muted: #444; --border: #ccc; }
+  body { background: #fff; }
+  .sidebar, .phone, .topbar, .tabbar, .no-print, .drawer { display: none !important; }
+  .app { display: block; height: auto; overflow: visible; }
+  .main, .view { overflow: visible; padding: 0; }
+  .card, .kpi { break-inside: avoid; box-shadow: none; }
+  .table-scroll { overflow: visible; }
+  table.data { font-size: 9pt; }
+  tr { break-inside: avoid; }
+}
+table.data td { white-space: nowrap; }
+table.data td.notes-cell { white-space: pre-wrap; }

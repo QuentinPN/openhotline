@@ -68,3 +68,35 @@ ALTER TABLE calls ADD COLUMN IF NOT EXISTS assigned_to INT REFERENCES agents(id)
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS category    TEXT;
 CREATE INDEX IF NOT EXISTS calls_category_idx ON calls (category);
+
+-- v0.4 : sociétés clientes (société mère -> filiales) et rapports mensuels
+CREATE TABLE IF NOT EXISTS companies (
+  id            SERIAL PRIMARY KEY,
+  name          TEXT NOT NULL,
+  parent_id     INT REFERENCES companies(id) ON DELETE RESTRICT,  -- NULL = société mère (ou indépendante)
+  phones        TEXT[] NOT NULL DEFAULT '{}',   -- standard(s) de la société (normalisés +33...)
+  report_emails TEXT[] NOT NULL DEFAULT '{}',   -- destinataires du rapport mensuel (sociétés mères)
+  notes         TEXT,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS companies_name_idx ON companies (lower(name));
+CREATE INDEX IF NOT EXISTS companies_phones_idx ON companies USING GIN (phones);
+CREATE INDEX IF NOT EXISTS companies_parent_idx ON companies (parent_id);
+
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS company_id INT REFERENCES companies(id) ON DELETE SET NULL;
+-- Reprise des sociétés saisies en texte libre avant la v0.4
+INSERT INTO companies (name)
+  SELECT DISTINCT trim(company) FROM contacts WHERE company_id IS NULL AND trim(coalesce(company, '')) <> ''
+  ON CONFLICT DO NOTHING;
+UPDATE contacts c SET company_id = co.id FROM companies co
+  WHERE c.company_id IS NULL AND lower(trim(c.company)) = lower(co.name);
+
+-- Rapports déjà envoyés automatiquement (un par société mère et par mois)
+CREATE TABLE IF NOT EXISTS report_sends (
+  company_id INT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  month      TEXT NOT NULL,                      -- AAAA-MM
+  sent_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  recipients TEXT[] NOT NULL,
+  PRIMARY KEY (company_id, month)
+);

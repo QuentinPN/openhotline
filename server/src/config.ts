@@ -33,4 +33,12 @@ export const config = {
   voicemailDir: env('VOICEMAIL_DIR', './data/voicemail'),
   greetingsDir: env('GREETINGS_DIR', './data/greetings'),
   ffmpegPath: env('FFMPEG_PATH', 'ffmpeg'),
+  // Envoi des rapports mensuels par e-mail (facultatif : sans SMTP_HOST, pas d'envoi)
+  smtp: {
+    host: env('SMTP_HOST', ''),
+    port: Number(env('SMTP_PORT', '587')),
+    user: env('SMTP_USER', ''),
+    password: env('SMTP_PASSWORD', ''),
+    from: env('SMTP_FROM', 'OpenHotline <hotline@localhost>'),
+  },
 };

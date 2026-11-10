@@ -25,6 +25,9 @@ export type Call = {
   contact_id: number | null;
   contact_name: string | null;
   contact_company: string | null;
+  company_id: number | null;
+  parent_name: string | null;
+  group_id: number | null;
   notes_count: number;
   after_hours: boolean;
   voicemail_sec: number | null;
@@ -38,7 +41,10 @@ export type CallDetail = Call & { notes: Note[] };
 export type Contact = {
   id: number;
   name: string;
-  company: string | null;
+  company_id: number | null;
+  company_name: string | null;
+  parent_id: number | null;
+  parent_name: string | null;
   phones: string[];
   email: string | null;
   notes: string | null;
@@ -46,6 +52,8 @@ export type Contact = {
 export type Lookup = {
   number: string;
   contact: Contact | null;
+  /** Société dont c'est le standard (quand le numéro n'est pas celui d'un contact) */
+  company: { id: number; name: string; parent_name: string | null } | null;
   lastCall: { started_at: string; status: Call['status']; agent_name: string | null; last_note: string | null } | null;
 } | null;
 
@@ -71,6 +79,8 @@ export type HotlineSettings = {
   voicemail: boolean;
   queueSeconds: number;
   categories: string[];
+  reportsAuto: boolean;
+  smtp: boolean;
   openNow: boolean;
   greetings: Record<GreetingKind, boolean>;
 };
@@ -150,6 +160,59 @@ export type DashboardStats = {
   byHour: { hour: number; answered: number; missed: number }[];
   byAgent: { id: number; name: string; inbound: number; outbound: number; talk_sec: number; avg_sec: number }[];
   byCategory: { category: string; count: number }[];
+  top: Record<'groups' | 'companies' | 'contacts', { id: string | number; name: string; detail: string | null; count: number }[]>;
+};
+
+export type Company = {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  parent_name: string | null;
+  phones: string[];
+  report_emails: string[];
+  notes: string | null;
+  contacts_count: number;
+  children_count: number;
+};
+
+export type ReportsOverview = {
+  month: string;
+  label: string;
+  smtp: boolean;
+  reportsAuto: boolean;
+  groups: {
+    id: number;
+    name: string;
+    report_emails: string[];
+    children_count: number;
+    inbound: number;
+    answered: number;
+    missed: number;
+    sent_at: string | null;
+  }[];
+};
+
+export type Report = {
+  group: { id: number; name: string; report_emails: string[] };
+  month: string;
+  label: string;
+  totals: { inbound: number; answered: number; missed: number; voicemails: number; outbound: number; talk_sec: number; avg_wait: number };
+  byCompany: { id: number; name: string; inbound: number; answered: number; missed: number; outbound: number; talk_sec: number }[];
+  byCategory: { category: string; count: number }[];
+  topContacts: { name: string; company: string; count: number }[];
+  calls: {
+    date: string;
+    time: string;
+    direction: string;
+    result: string;
+    company: string;
+    contact: string;
+    number: string;
+    agent: string;
+    duration_sec: number | null;
+    category: string;
+    notes?: string;
+  }[];
 };
 
 /**

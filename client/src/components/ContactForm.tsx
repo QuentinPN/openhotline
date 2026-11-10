@@ -1,19 +1,22 @@
 import { X } from 'lucide-react';
-import { useState } from 'react';
-import { api, type Contact } from '../lib/api';
+import { useEffect, useState } from 'react';
+import { api, type Company, type Contact } from '../lib/api';
 import { formatNumber } from '../lib/format';
+import { CompanySelect } from './Companies';
 
 type Props = { initial: Partial<Contact>; onClose: () => void; onSaved: (c: Contact) => void };
 
 export function ContactForm({ initial, onClose, onSaved }: Props) {
   const [form, setForm] = useState({
     name: initial.name ?? '',
-    company: initial.company ?? '',
+    company_id: initial.company_id ?? null,
     phones: (initial.phones ?? []).map(formatNumber).join('\n'),
     email: initial.email ?? '',
     notes: initial.notes ?? '',
   });
   const [error, setError] = useState('');
+  const [companies, setCompanies] = useState<Company[]>([]);
+  useEffect(() => void api<Company[]>('/companies').then(setCompanies).catch(() => {}), []);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm({ ...form, [k]: e.target.value });
 
@@ -38,7 +41,11 @@ export function ContactForm({ initial, onClose, onSaved }: Props) {
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={20} /></button>
         </div>
         <label>Nom *<input value={form.name} onChange={set('name')} autoFocus /></label>
-        <label>Société<input value={form.company} onChange={set('company')} /></label>
+        <label>
+          Société
+          <CompanySelect companies={companies} value={form.company_id} onChange={(id) => setForm({ ...form, company_id: id })} />
+          {companies.length === 0 && <span className="muted small">Les sociétés se créent dans Contacts &gt; Sociétés.</span>}
+        </label>
         <label>
           Numéros * <span className="muted small">(un par ligne)</span>
           <textarea rows={2} value={form.phones} onChange={set('phones')} />

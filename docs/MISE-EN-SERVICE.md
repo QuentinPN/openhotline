@@ -56,6 +56,20 @@ Ensuite, tout est automatique :
 
 À la fin, le script affiche l'adresse de l'appli et l'état de la ligne OVH.
 
+### Envoi des rapports par e-mail (facultatif)
+
+Pour que l'appli envoie les rapports mensuels, ajoutez les paramètres d'une boîte mail d'envoi à la fin de `/etc/openhotline/openhotline.env`. Avec une adresse mail OVH :
+
+```
+SMTP_HOST='ssl0.ovh.net'
+SMTP_PORT='465'
+SMTP_USER='hotline@votresociete.fr'
+SMTP_PASSWORD='...'
+SMTP_FROM='Hotline <hotline@votresociete.fr>'
+```
+
+Puis `sudo systemctl restart openhotline-api`. Sans ces paramètres, les rapports restent disponibles dans l'appli (impression, Excel) mais ne partent pas par e-mail.
+
 > Les réponses sont enregistrées dans `/etc/openhotline/openhotline.env`. Pour en changer une, modifiez ce fichier puis relancez `sudo bash deploy/debian/install.sh`.
 
 ## 3. Vérifications : la recette
@@ -75,6 +89,9 @@ Cochez chaque point dans l'ordre. En cas d'échec, voyez la section **Dépannage
   - cliquer **Fériés** pour l'année en cours et la suivante ;
   - régler la durée de sonnerie.
 - [ ] **Réglages** : adapter la liste des **motifs d'appel** et la **file d'attente** (2 minutes par défaut).
+- [ ] **Contacts > Sociétés** : créer les sociétés mères, puis leurs filiales (bouton **+** sur la ligne de la société mère). Indiquer dans chaque société mère les **destinataires du rapport mensuel**, et le standard des sociétés si elles appellent depuis un numéro général.
+- [ ] **Contacts** : rattacher chaque contact à sa société.
+- [ ] **Statistiques > Rapports mensuels** : ouvrir le rapport d'une société mère, essayer *Imprimer / PDF* et *Excel*. Si le SMTP est configuré, *Envoyer par e-mail* vers votre propre adresse pour vérifier, puis activer l'**envoi automatique** dans *Réglages*.
 - [ ] **Réglages > Annonces vocales** : enregistrer au micro les trois annonces, *Hotline fermée*, *Personne de disponible* et *Attente en file*. Un texte suggéré est fourni ; remplacez `[nom de la société]` par le vrai nom.
 
 ### Appels (avec deux agents connectés sur deux PC, ou un PC et un mobile)
@@ -131,4 +148,4 @@ L'appli fonctionne aussi dans Chrome ou Edge. Dans ce cas, il faut garder l'ongl
 | **Restaurer la base** | `sudo -u postgres pg_restore --clean -d openhotline /var/backups/openhotline/base-AAAA-MM-JJ.dump` |
 | **Journaux** | `journalctl -u openhotline-api -f` · `sudo asterisk -rvvv` · `/var/log/asterisk/` |
 | **Mot de passe oublié** | Un administrateur peut le changer dans *Équipe* (icône clé). Pour le compte admin lui-même : `sudo bash /srv/openhotline/deploy/debian/reset-password.sh admin` |
-| **RGPD** | Le carnet, les notes et les messages vocaux sont des données personnelles. Définissez une durée de conservation et informez les appelants dans l'annonce si besoin. |
+| **RGPD** | Le carnet, les notes et les messages vocaux sont des données personnelles. Les rapports envoyés aux sociétés mères contiennent les noms des interlocuteurs de leurs filiales (jamais les notes internes) : à prévoir dans vos contrats. Définissez une durée de conservation et informez les appelants dans l'annonce si besoin. |

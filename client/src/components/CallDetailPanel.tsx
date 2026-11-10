@@ -58,7 +58,7 @@ export function CallDetailPanel({ id, lastCallEvent, onClose, onCallBack, onAddC
             <CallIcon call={call} />
             <div>
               <div className="title">{call.contact_name ?? formatNumber(call.number)}</div>
-              {call.contact_name && <div className="sub">{formatNumber(call.number)}{call.contact_company && ` · ${call.contact_company}`}</div>}
+              {call.contact_name && <div className="sub">{formatNumber(call.number)}{call.contact_company && ` · ${call.contact_company}`}{call.parent_name && ` (groupe ${call.parent_name})`}</div>}
             </div>
           </div>
 

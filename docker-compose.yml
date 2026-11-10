@@ -33,6 +33,11 @@ services:
       ASTERISK_GENERATED_DIR: /data/asterisk-generated
       VOICEMAIL_DIR: /data/voicemail
       GREETINGS_DIR: /data/greetings
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       - asterisk-generated:/data/asterisk-generated
       - voicemail:/data/voicemail

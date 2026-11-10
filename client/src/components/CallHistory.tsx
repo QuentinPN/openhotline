@@ -140,7 +140,7 @@ export function CallHistory({ lastCallEvent, stats, selectedId, onSelect, onCall
             <div className="grow">
               <div className="title">
                 {c.contact_name ?? formatNumber(c.number)}
-                {c.contact_company && <span className="muted"> · {c.contact_company}</span>}
+                {c.contact_company && <span className="muted"> · {c.contact_company}{c.parent_name && ` (${c.parent_name})`}</span>}
               </div>
               <div className="sub">
                 {c.contact_name && <>{formatNumber(c.number)} · </>}

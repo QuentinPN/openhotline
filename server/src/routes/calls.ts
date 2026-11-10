@@ -71,7 +71,9 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
     const range = [timezone, days];
     const scope = `c.started_at >= (date_trunc('day', now() AT TIME ZONE $1) - ($2::int - 1) * interval '1 day') AT TIME ZONE $1`;
 
-    const [kpis, byDay, byHour, byAgent, byCategory] = await Promise.all([
+    // Appels entrants rattachés à une société (contact ou standard), pour « qui appelle le plus »
+    const callers = `(${CALL_SELECT} WHERE c.direction = 'inbound' AND ${scope}) x`;
+    const [kpis, byDay, byHour, byAgent, byCategory, topGroups, topCompanies, topContacts] = await Promise.all([
       pool.query(
         `SELECT count(*) FILTER (WHERE direction = 'inbound')::int                                   AS inbound,
                 count(*) FILTER (WHERE direction = 'inbound' AND status = 'answered')::int           AS answered,
@@ -122,8 +124,32 @@ export async function callRoutes(app: FastifyInstance, { tracker }: { tracker: C
          GROUP BY 1 ORDER BY 2 DESC`,
         range,
       ),
+      pool.query(
+        `SELECT x.group_id AS id, COALESCE(x.parent_name, x.contact_company) AS name, NULL AS detail, count(*)::int AS count
+         FROM ${callers} WHERE x.group_id IS NOT NULL GROUP BY 1, 2 ORDER BY 4 DESC LIMIT 10`,
+        range,
+      ),
+      pool.query(
+        `SELECT x.company_id AS id, x.contact_company AS name, x.parent_name AS detail, count(*)::int AS count
+         FROM ${callers} WHERE x.company_id IS NOT NULL GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 10`,
+        range,
+      ),
+      pool.query(
+        `SELECT COALESCE(x.contact_id::text, x.number) AS id, COALESCE(x.contact_name, x.number, 'Numéro masqué') AS name,
+                x.contact_company AS detail, count(*)::int AS count
+         FROM ${callers} GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 10`,
+        range,
+      ),
     ]);
-    return { days, kpis: kpis.rows[0], byDay: byDay.rows, byHour: byHour.rows, byAgent: byAgent.rows, byCategory: byCategory.rows };
+    return {
+      days,
+      kpis: kpis.rows[0],
+      byDay: byDay.rows,
+      byHour: byHour.rows,
+      byAgent: byAgent.rows,
+      byCategory: byCategory.rows,
+      top: { groups: topGroups.rows, companies: topCompanies.rows, contacts: topContacts.rows },
+    };
   });
 
   app.get<{ Params: { id: string } }>('/calls/:id', async (req, reply) => {

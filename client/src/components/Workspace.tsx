@@ -8,11 +8,13 @@ import { startRingtone, stopRingtone } from '../lib/ringtone';
 import { Softphone, type PhoneState } from '../lib/softphone';
 import { CallDetailPanel } from './CallDetailPanel';
 import { CallHistory } from './CallHistory';
+import { Companies } from './Companies';
 import { DownloadLinks } from './DownloadLinks';
 import { ContactForm } from './ContactForm';
 import { Dashboard } from './Dashboard';
 import { Contacts } from './Contacts';
 import { PhonePanel } from './PhonePanel';
+import { Reports } from './Reports';
 import { Settings } from './Settings';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { Team } from './Team';
@@ -34,6 +36,9 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const [contactDraft, setContactDraft] = useState<Partial<Contact> | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
+  const [contactsTab, setContactsTab] = useState<'contacts' | 'companies'>('contacts');
+  const [companyFilter, setCompanyFilter] = useState<number | null>(null);
+  const [statsTab, setStatsTab] = useState<'dashboard' | 'reports'>('dashboard');
   const openShortcuts = useCallback(() => setShowShortcuts(true), []);
 
   // --- Softphone
@@ -212,14 +217,43 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
               categories={categories}
             />
           )}
-          {view === 'stats' && <Dashboard />}
+          {view === 'stats' && (
+            <div className="stack">
+              <div className="tabs no-print" role="tablist">
+                <button role="tab" aria-selected={statsTab === 'dashboard'} className={statsTab === 'dashboard' ? 'active' : ''} onClick={() => setStatsTab('dashboard')}>Tableau de bord</button>
+                <button role="tab" aria-selected={statsTab === 'reports'} className={statsTab === 'reports' ? 'active' : ''} onClick={() => setStatsTab('reports')}>Rapports mensuels</button>
+              </div>
+              {statsTab === 'dashboard' ? <Dashboard /> : <Reports me={me} />}
+            </div>
+          )}
           {view === 'contacts' && (
-            <Contacts
-              version={contactsVersion}
-              onDial={dial}
-              onEdit={(c) => setContactDraft(c)}
-              onNew={() => addContact()}
-            />
+            <div className="stack">
+              <div className="page-head">
+                <h1>{contactsTab === 'contacts' ? 'Contacts' : 'Sociétés'}</h1>
+                <div className="tabs" role="tablist">
+                  <button role="tab" aria-selected={contactsTab === 'contacts'} className={contactsTab === 'contacts' ? 'active' : ''} onClick={() => setContactsTab('contacts')}>Contacts</button>
+                  <button role="tab" aria-selected={contactsTab === 'companies'} className={contactsTab === 'companies' ? 'active' : ''} onClick={() => setContactsTab('companies')}>Sociétés</button>
+                </div>
+              </div>
+              {contactsTab === 'contacts' ? (
+                <Contacts
+                  version={contactsVersion}
+                  companyFilter={companyFilter}
+                  onClearCompany={() => setCompanyFilter(null)}
+                  onDial={dial}
+                  onEdit={(c) => setContactDraft(c)}
+                  onNew={() => addContact()}
+                />
+              ) : (
+                <Companies
+                  version={contactsVersion}
+                  onShowContacts={(id) => {
+                    setCompanyFilter(id);
+                    setContactsTab('contacts');
+                  }}
+                />
+              )}
+            </div>
           )}
           {view === 'settings' && <Settings isAdmin={me.is_admin} />}
           {view === 'team' && (

@@ -78,6 +78,13 @@ ASTERISK_GENERATED_DIR=/etc/asterisk/generated
 SIP_WS_URL='wss://$DOMAIN/sip'
 SIP_DOMAIN='$DOMAIN'
 CORS_ORIGIN='https://$DOMAIN'
+
+# Envoi des rapports mensuels par e-mail (facultatif) : décommenter et compléter
+# SMTP_HOST='ssl0.ovh.net'
+# SMTP_PORT='465'
+# SMTP_USER='hotline@votresociete.fr'
+# SMTP_PASSWORD='...'
+# SMTP_FROM='Hotline <hotline@votresociete.fr>'
 EOF
   chmod 640 "$ENV_FILE"
 fi

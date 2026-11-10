@@ -15,6 +15,8 @@ export type HotlineSettings = {
   queueSeconds: number;
   /** Catégories proposées en fin d'appel (statistiques) */
   categories: string[];
+  /** Rapport du mois écoulé envoyé automatiquement à chaque société mère, le 1er du mois */
+  reportsAuto: boolean;
 };
 
 const WORKDAY: Range[] = [
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: HotlineSettings = {
   voicemail: true,
   queueSeconds: 120,
   categories: ['Panne / incident', 'Question', 'Facturation', 'Commercial', 'Autre'],
+  reportsAuto: false,
 };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -70,6 +73,7 @@ export function validateSettings(input: any): HotlineSettings {
     voicemail: !!s.voicemail,
     queueSeconds,
     categories,
+    reportsAuto: !!s.reportsAuto,
   };
 }
 

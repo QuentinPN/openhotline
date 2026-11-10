@@ -1,0 +1,94 @@
+import type { FastifyInstance } from 'fastify';
+import { pool } from '../db.js';
+import { normalizeNumber } from '../phone.js';
+import { realtime } from '../realtime.js';
+
+type CompanyBody = { name: string; parent_id?: number | null; phones?: string[]; report_emails?: string[]; notes?: string };
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Sociétés clientes : sociétés mères et leurs filiales (deux niveaux). */
+export async function companyRoutes(app: FastifyInstance) {
+  app.addHook('preHandler', app.auth);
+
+  app.get('/companies', async () => {
+    const { rows } = await pool.query(`
+      SELECT co.*, par.name AS parent_name,
+             (SELECT count(*)::int FROM contacts c WHERE c.company_id = co.id) AS contacts_count,
+             (SELECT count(*)::int FROM companies ch WHERE ch.parent_id = co.id) AS children_count
+      FROM companies co LEFT JOIN companies par ON par.id = co.parent_id
+      ORDER BY lower(COALESCE(par.name, co.name)), co.parent_id NULLS FIRST, lower(co.name)`);
+    return rows;
+  });
+
+  const validate = async (b: CompanyBody, id: number | null) => {
+    const name = String(b?.name ?? '').trim();
+    if (!name) throw new Error('Nom requis');
+    const parentId = b?.parent_id ? Number(b.parent_id) : null;
+    if (parentId) {
+      if (parentId === id) throw new Error('Une société ne peut pas être sa propre société mère');
+      const { rows } = await pool.query('SELECT parent_id FROM companies WHERE id = $1', [parentId]);
+      if (!rows[0]) throw new Error('Société mère introuvable');
+      if (rows[0].parent_id) throw new Error('La société mère choisie est elle-même une filiale');
+      if (id) {
+        const { rows: ch } = await pool.query('SELECT 1 FROM companies WHERE parent_id = $1 LIMIT 1', [id]);
+        if (ch[0]) throw new Error('Cette société a des filiales : elle ne peut pas devenir elle-même une filiale');
+      }
+    }
+    const emails = [...new Set((b?.report_emails ?? []).map((e) => e.trim()).filter(Boolean))];
+    const bad = emails.find((e) => !EMAIL.test(e));
+    if (bad) throw new Error(`Adresse e-mail invalide : ${bad}`);
+    return {
+      name,
+      parentId,
+      phones: [...new Set((b?.phones ?? []).map(normalizeNumber).filter((p): p is string => !!p))],
+      emails: parentId ? [] : emails, // les rapports sont adressés aux sociétés mères
+      notes: b?.notes?.trim() || null,
+    };
+  };
+
+  const save = async (id: number | null, body: CompanyBody) => {
+    const c = await validate(body, id);
+    try {
+      const { rows } = id
+        ? await pool.query(
+            `UPDATE companies SET name = $2, parent_id = $3, phones = $4, report_emails = $5, notes = $6, updated_at = now()
+             WHERE id = $1 RETURNING *`,
+            [id, c.name, c.parentId, c.phones, c.emails, c.notes],
+          )
+        : await pool.query(
+            `INSERT INTO companies (name, parent_id, phones, report_emails, notes) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+            [c.name, c.parentId, c.phones, c.emails, c.notes],
+          );
+      realtime.broadcast('contacts', null);
+      return rows[0];
+    } catch (e: any) {
+      if (e.code === '23505') throw new Error('Une société porte déjà ce nom');
+      throw e;
+    }
+  };
+
+  app.post<{ Body: CompanyBody }>('/companies', async (req, reply) => {
+    try {
+      return await save(null, req.body);
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message });
+    }
+  });
+
+  app.put<{ Params: { id: string }; Body: CompanyBody }>('/companies/:id', async (req, reply) => {
+    try {
+      return (await save(Number(req.params.id), req.body)) ?? reply.code(404).send({ error: 'Société introuvable' });
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message });
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/companies/:id', async (req, reply) => {
+    const { rows } = await pool.query('SELECT 1 FROM companies WHERE parent_id = $1 LIMIT 1', [req.params.id]);
+    if (rows[0]) return reply.code(400).send({ error: "Supprimez ou déplacez d'abord ses filiales" });
+    await pool.query('DELETE FROM companies WHERE id = $1', [req.params.id]);
+    realtime.broadcast('contacts', null);
+    return { ok: true };
+  });
+}

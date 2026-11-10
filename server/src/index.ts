@@ -12,8 +12,11 @@ import { realtime } from './realtime.js';
 import { agentRoutes } from './routes/agents.js';
 import { authRoutes, randomSecret } from './routes/auth.js';
 import { callRoutes } from './routes/calls.js';
+import { companyRoutes } from './routes/companies.js';
 import { contactRoutes } from './routes/contacts.js';
 import { internalRoutes } from './routes/internal.js';
+import { reportRoutes } from './routes/reports.js';
+import { runMonthlyReports } from './reports.js';
 import { settingsRoutes } from './routes/settings.js';
 
 export type TokenPayload = { id: number; username: string; isAdmin: boolean };
@@ -68,6 +71,8 @@ await app.register(contactRoutes);
 await app.register(callRoutes, { tracker });
 await app.register(internalRoutes, { tracker });
 await app.register(settingsRoutes);
+await app.register(companyRoutes);
+await app.register(reportRoutes);
 
 await migrate();
 
@@ -88,3 +93,8 @@ tracker.start();
 ami.start();
 
 await app.listen({ port: config.port, host: config.host });
+
+// Rapports mensuels automatiques (si activés dans Réglages et SMTP configuré) : vérification toutes les 30 min
+const reportsTick = () => runMonthlyReports(app.log).catch((e) => app.log.error(e));
+setTimeout(reportsTick, 60_000);
+setInterval(reportsTick, 30 * 60_000);

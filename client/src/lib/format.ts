@@ -33,3 +33,6 @@ export function formatDate(iso: string): string {
   if (d.toDateString() === yesterday.toDateString()) return `Hier ${time}`;
   return `${d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })} ${time}`;
 }
+
+/** 1 appel, 2 appels */
+export const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;

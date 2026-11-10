@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type DashboardStats } from '../lib/api';
-import { formatDuration } from '../lib/format';
+import { formatDuration, plural } from '../lib/format';
 
 const PERIODS = [
   { days: 7, label: '7 jours' },
@@ -83,6 +83,46 @@ function StackedColumns({ points, labelEvery = 1 }: { points: Point[]; labelEver
   );
 }
 
+const TOP_TABS = [
+  { id: 'groups', label: 'Groupes' },
+  { id: 'companies', label: 'Sociétés' },
+  { id: 'contacts', label: 'Contacts' },
+] as const;
+
+/** « Qui appelle le plus » : barres horizontales, une seule série. */
+function TopCallers({ top }: { top: DashboardStats['top'] }) {
+  const [tab, setTab] = useState<(typeof TOP_TABS)[number]['id']>('groups');
+  const rows = top[tab];
+  const max = Math.max(1, ...rows.map((r) => r.count));
+  return (
+    <section className="card stack">
+      <div className="row wrap">
+        <h2 className="grow">Qui appelle le plus</h2>
+        <div className="tabs" role="tablist">
+          {TOP_TABS.map((t) => (
+            <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>{t.label}</button>
+          ))}
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <p className="muted small">
+          {tab === 'contacts' ? 'Aucun appel reçu sur la période.' : "Aucun appel rattaché à une société : associez vos contacts à leur société (Contacts > Sociétés)."}
+        </p>
+      ) : (
+        <ul className="hbars wide-labels">
+          {rows.map((r) => (
+            <li key={String(r.id)} title={`${r.name} : ${r.count} appels`}>
+              <span className="hbar-label">{r.name}{r.detail && <span className="muted"> · {r.detail}</span>}</span>
+              <span className="hbar-track"><i style={{ width: `${(r.count / max) * 100}%` }} /></span>
+              <span className="hbar-value">{r.count}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Legend() {
   return (
     <div className="viz-legend">
@@ -126,7 +166,7 @@ export function Dashboard() {
       ) : (
         <>
           <div className="kpis">
-            <div className="kpi"><span>Appels reçus</span><strong>{k.inbound}</strong><small>{k.outbound} appels passés</small></div>
+            <div className="kpi"><span>Appels reçus</span><strong>{k.inbound}</strong><small>{plural(k.outbound, 'appel')} passé{k.outbound > 1 ? 's' : ''}</small></div>
             <div className="kpi"><span>Taux de décroché</span><strong>{pct(k.answered, k.inbound - k.after_hours)} %</strong><small>{k.answered} décrochés pendant les horaires</small></div>
             <div className="kpi"><span>Attente moyenne</span><strong>{formatDuration(k.avg_wait)}</strong><small>avant décroché</small></div>
             <div className="kpi"><span>Durée moyenne</span><strong>{formatDuration(k.avg_duration)}</strong><small>par appel</small></div>
@@ -144,12 +184,15 @@ export function Dashboard() {
             <StackedColumns points={hours} />
           </section>
 
+          <TopCallers top={s.top} />
+
           <div className="dash-grid">
             <section className="card stack">
               <h2>Par agent</h2>
               {s.byAgent.length === 0 ? (
                 <p className="muted small">Aucun appel décroché sur la période.</p>
               ) : (
+                <div className="table-scroll">
                 <table className="data">
                   <thead>
                     <tr><th>Agent</th><th>Pris</th><th>Passés</th><th>Temps total</th><th>Moyenne</th></tr>
@@ -169,6 +212,7 @@ export function Dashboard() {
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
             </section>
 

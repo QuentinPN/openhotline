@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
 import { realtime } from '../realtime.js';
+import { smtpConfigured } from '../reports.js';
 import { getSettings, isOpen, saveSettings, validateSettings } from '../settings.js';
 
 const run = promisify(execFile);
@@ -31,7 +32,7 @@ export async function settingsRoutes(app: FastifyInstance) {
   const snapshot = async () => {
     const s = await getSettings();
     const greetings = Object.fromEntries(await Promise.all(KINDS.map(async (k) => [k, await exists(greetingPath(k))])));
-    return { ...s, openNow: isOpen(s), greetings };
+    return { ...s, openNow: isOpen(s), greetings, smtp: smtpConfigured() };
   };
 
   app.get('/settings', snapshot);

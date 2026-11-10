@@ -5,24 +5,26 @@ import { formatNumber } from '../lib/format';
 
 type Props = {
   version: number;
+  companyFilter: number | null;
+  onClearCompany: () => void;
   onDial: (n: string) => void;
   onEdit: (c: Contact) => void;
   onNew: () => void;
 };
 
-export function Contacts({ version, onDial, onEdit, onNew }: Props) {
+export function Contacts({ version, companyFilter, onClearCompany, onDial, onEdit, onNew }: Props) {
   const [q, setQ] = useState('');
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => {
-      api<Contact[]>(`/contacts?q=${encodeURIComponent(q)}`)
+      api<Contact[]>(`/contacts?q=${encodeURIComponent(q)}${companyFilter ? `&company=${companyFilter}` : ''}`)
         .then(setContacts)
         .finally(() => setLoaded(true));
     }, q ? 250 : 0);
     return () => clearTimeout(t);
-  }, [q, version]);
+  }, [q, version, companyFilter]);
 
   const remove = async (c: Contact) => {
     if (!confirm(`Supprimer le contact « ${c.name} » ? Cette action est définitive.`)) return;
@@ -31,10 +33,14 @@ export function Contacts({ version, onDial, onEdit, onNew }: Props) {
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <h1>Contacts</h1>
+      <div className="row end">
         <button className="btn primary" onClick={onNew}><Plus size={16} /> Nouveau contact</button>
       </div>
+      {companyFilter && (
+        <p className="small">
+          Contacts d'une société et de ses filiales · <button className="link" onClick={onClearCompany}>voir tous les contacts</button>
+        </p>
+      )}
       <div className="toolbar">
         <label className="search wide">
           <Search size={16} />
@@ -48,7 +54,7 @@ export function Contacts({ version, onDial, onEdit, onNew }: Props) {
             <div className="grow">
               <div className="title">
                 {c.name}
-                {c.company && <span className="muted"> · {c.company}</span>}
+                {c.company_name && <span className="muted"> · {c.company_name}{c.parent_name && ` (${c.parent_name})`}</span>}
               </div>
               <div className="sub">
                 {c.phones.map((p) => (
