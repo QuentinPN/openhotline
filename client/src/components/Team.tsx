@@ -4,7 +4,7 @@ import { api, type Agent, type Me } from '../lib/api';
 
 type Props = { me: Me; agents: Agent[]; busyIds: Set<number | null>; onChanged: () => void };
 
-function presenceLabel(a: Agent, busy: boolean) {
+export function presenceLabel(a: Agent, busy: boolean) {
   if (!a.online) return { text: 'Hors ligne', cls: 'off' };
   if (busy) return { text: 'En communication', cls: 'busy' };
   if (a.wrapUntil && new Date(a.wrapUntil).getTime() > Date.now()) return { text: 'Après-appel', cls: 'pause' };
