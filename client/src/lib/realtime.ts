@@ -2,7 +2,7 @@ import { apiBase, expireSession } from './api';
 import { createBackoff } from './backoff';
 import { logger } from './logger';
 
-export type RealtimeMessage = { type: 'call' | 'presence' | 'contacts' | 'settings' | 'line'; data: any };
+export type RealtimeMessage = { type: 'call' | 'presence' | 'contacts' | 'settings' | 'line' | 'branding'; data: any };
 
 /** Code de fermeture envoyé par le serveur quand le jeton est invalide/expiré ou l'agent désactivé. */
 const CLOSE_UNAUTHORIZED = 4001;

@@ -1,5 +1,5 @@
-/** Nom de l'application affiché dans l'interface. Seul endroit où il est écrit côté client
- *  (hors fichiers statiques : index.html et manifest.webmanifest). */
+/** Nom par défaut de l'application (hors fichier statique index.html). Le nom affiché est celui choisi dans
+ *  Réglages > Apparence : appName() / useBranding() de lib/branding.ts. */
 export const APP_NAME = 'OpenHotline';
 
 /** En-tête SIP posé par Asterisk sur l'appel à prendre (asterisk/config/extensions.conf : garder le même nom). */

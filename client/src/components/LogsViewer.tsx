@@ -1,6 +1,6 @@
 import { Download, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, apiObjectUrl } from '../lib/api';
+import { api, apiDownload } from '../lib/api';
 import { activable } from '../lib/a11y';
 import { Tabs } from './Tabs';
 
@@ -53,14 +53,7 @@ export function LogsViewer() {
     };
   }, [file, level, q, agent, live]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const download = async () => {
-    const url = await apiObjectUrl(`/logs/download?file=${file}`);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `openhotline-${file}.log`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const download = () => apiDownload(`/logs/download?file=${file}`, `${file}.log`);
 
   return (
     <div className="stack">

@@ -1,7 +1,7 @@
 import { AlertTriangle, BarChart3, BookUser, History, LogOut, Phone, Settings as SettingsIcon, UserRound, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBase, setCallActive, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
-import { APP_NAME } from '../lib/brand';
+import { loadBranding, setBranding, useBranding, type Branding } from '../lib/branding';
 import { notify } from '../lib/dialogs';
 import { formatDate, formatNumber } from '../lib/format';
 import { logger, setClientLogLevel } from '../lib/logger';
@@ -11,6 +11,7 @@ import { startRingtone, stopRingtone, unlockAudio } from '../lib/ringtone';
 import { Softphone, type PhoneState } from '../lib/softphone';
 import { confirmLeave } from '../lib/unsaved';
 import { AccountDialog } from './AccountDialog';
+import { BrandLogo } from './BrandLogo';
 import { CallDetailPanel } from './CallDetailPanel';
 import { CallHistory, type CallFilter } from './CallHistory';
 import { Companies } from './Companies';
@@ -48,6 +49,7 @@ const SETTINGS_TABS = [
 
 export function Workspace({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
   const me = session.agent;
+  const { name: appTitle } = useBranding();
   const phoneRef = useRef<Softphone | null>(null);
   const [phone, setPhone] = useState<PhoneState>({ registered: false, call: null, error: null });
   const [view, setView] = useState<View>('history');
@@ -178,6 +180,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
       })
       .catch(() => {});
     api<LineState>('/line').then(setLine).catch(() => {});
+    void loadBranding();
     api<Call[]>('/calls/live')
       .then((calls) => setLiveCalls(Object.fromEntries(calls.map((c) => [c.id, c]))))
       .catch(() => {});
@@ -213,6 +216,8 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           const l = m.data as LineState;
           logger[l.ok ? 'info' : 'warn'](`Ligne OVH : ${l.detail}`);
           setLine(l);
+        } else if (m.type === 'branding') {
+          setBranding(m.data as Branding);
         } else if (m.type === 'settings') {
           setCategories((m.data as HotlineSettings).categories);
           setClientLogLevel((m.data as HotlineSettings).logLevel);
@@ -231,7 +236,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     startRingtone();
     // Le préfixe 📞 fait passer l'appli Windows au premier plan (cf. desktop/src-tauri/src/lib.rs)
     const previousTitle = document.title;
-    document.title = `📞 ${phone.call.displayName || formatNumber(phone.call.number)} – ${APP_NAME}`;
+    document.title = `📞 ${phone.call.displayName || formatNumber(phone.call.number)} – ${appTitle}`;
     let notif: Notification | undefined;
     if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
       notif = new Notification('Appel entrant', { body: phone.call.displayName || formatNumber(phone.call.number), tag: 'openhotline-incoming', requireInteraction: true });
@@ -330,14 +335,14 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const toCallBack = stats?.to_callback ?? 0;
   useEffect(() => {
     if (incoming) return;
-    document.title = `${toCallBack ? `(${toCallBack}) ` : ''}${pageLabel} – ${APP_NAME}`;
-  }, [pageLabel, toCallBack, incoming]);
+    document.title = `${toCallBack ? `(${toCallBack}) ` : ''}${pageLabel} – ${appTitle}`;
+  }, [pageLabel, toCallBack, incoming, appTitle]);
 
   return (
     <div className={`app ${view === 'phone' || incoming ? 'show-phone' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
-          <img src="/icon.svg" alt="" width={28} height={28} /> {APP_NAME}
+          <BrandLogo size={28} /> <span className="brand-name" title={appTitle}>{appTitle}</span>
         </div>
         <nav>
           {nav.map((n) => (

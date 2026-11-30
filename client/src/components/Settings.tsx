@@ -4,6 +4,7 @@ import { api, type HotlineSettings, type Range, type Weekday } from '../lib/api'
 import { formatDay } from '../lib/format';
 import { frenchHolidays } from '../lib/holidays';
 import { setUnsaved } from '../lib/unsaved';
+import { AppearanceSettings } from './AppearanceSettings';
 import { GreetingCard } from './GreetingCard';
 import { LoadError } from './LoadError';
 import { Tabs } from './Tabs';
@@ -37,6 +38,7 @@ const SECTIONS = {
   reports: 'Rapports mensuels',
   categories: "Motifs d'appel",
   greetings: 'Annonces vocales',
+  appearance: 'Apparence',
 } as const;
 type SectionId = keyof typeof SECTIONS;
 const sectionAnchor = (id: SectionId) => `reglage-${id}`;
@@ -416,6 +418,10 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
           hasCustom={saved.greetings.queue}
           onChange={onGreetingChange}
         />
+      </Section>
+
+      <Section id="appearance">
+        <AppearanceSettings />
       </Section>
     </div>
   );

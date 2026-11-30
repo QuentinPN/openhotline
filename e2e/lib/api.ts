@@ -22,12 +22,17 @@ async function request<T>(path: string, token: string | null, init: { method?: s
   return (await res.json()) as T;
 }
 
-let adminToken: Promise<string> | null = null;
-/** Jeton administrateur (mot de passe généré par global-setup.ts pour la pile en cours). */
-const admin = () => {
+/** Compte administrateur de la pile en cours (mot de passe généré par global-setup.ts). */
+export function adminAccount(): { username: string; password: string } {
   const password = process.env.E2E_ADMIN_PASSWORD;
   if (!password) throw new Error('E2E_ADMIN_PASSWORD absent : lancer les tests par « npm run test:e2e »');
-  adminToken ??= request<{ token: string }>('/auth/login', null, { body: { username: ADMIN_USERNAME, password } }).then((r) => r.token);
+  return { username: ADMIN_USERNAME, password };
+}
+
+let adminToken: Promise<string> | null = null;
+/** Jeton administrateur. */
+const admin = () => {
+  adminToken ??= request<{ token: string }>('/auth/login', null, { body: adminAccount() }).then((r) => r.token);
   return adminToken;
 };
 
@@ -41,6 +46,13 @@ export type AgentSpec = string | { displayName: string; username: string };
 
 /** Identifiant aléatoire en lettres seules (le cas des chiffres a son propre test de transfert, tests/appels.spec.ts) */
 const randomUsername = () => 'agent' + [...randomBytes(8)].map((b) => String.fromCharCode(97 + (b % 26))).join('');
+
+/** Marque par défaut (Réglages > Apparence) : nom, thème et logo d'origine. */
+export async function resetBranding() {
+  const token = await admin();
+  await request('/branding', token, { method: 'PUT', body: { name: 'OpenHotline', preset: 'neutre', accent: null } });
+  await request('/branding/logo', token, { method: 'DELETE' });
+}
 
 /** Nouvel agent (sans 2FA ni passkey) : identifiant unique par test, compte SIP généré par l'API. */
 export async function createAgent(spec: AgentSpec): Promise<Agent> {

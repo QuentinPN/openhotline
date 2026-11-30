@@ -1,4 +1,4 @@
-import { APP_NAME } from './brand';
+import { appName } from './branding';
 
 const MEDIA_ERRORS = ['NotAllowedError', 'NotFoundError', 'NotReadableError', 'OverconstrainedError', 'SecurityError', 'AbortError'];
 
@@ -20,7 +20,7 @@ export const sipStatusMessage = (code: number): string => SIP_STATUS_MESSAGES[co
 export function callErrorMessage(e: unknown): string {
   const text = `${(e as { name?: string })?.name ?? ''} ${(e as { message?: string })?.message ?? e}`;
   if (MEDIA_ERRORS.some((n) => text.includes(n)) || /getUserMedia|permission denied/i.test(text)) {
-    return `Micro inaccessible : autorisez le micro pour ${APP_NAME} puis réessayez`;
+    return `Micro inaccessible : autorisez le micro pour ${appName()} puis réessayez`;
   }
   return 'Appel impossible : problème de connexion au serveur téléphonique';
 }

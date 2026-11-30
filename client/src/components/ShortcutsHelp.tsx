@@ -1,4 +1,4 @@
-import { APP_NAME } from '../lib/brand';
+import { useBranding } from '../lib/branding';
 import { Modal } from './Modal';
 
 const SHORTCUTS: [string, string][] = [
@@ -12,6 +12,7 @@ const SHORTCUTS: [string, string][] = [
 ];
 
 export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
+  const { name } = useBranding();
   return (
     <Modal title="Raccourcis clavier" onClose={onClose}>
       <dl className="facts shortcuts">
@@ -23,7 +24,7 @@ export function ShortcutsHelp({ onClose }: { onClose: () => void }) {
         ))}
       </dl>
       <p className="muted small">
-        Dans l'appli Windows, F9 et F8 fonctionnent même quand {APP_NAME} est en arrière-plan.
+        Dans l'appli Windows, F9 et F8 fonctionnent même quand {name} est en arrière-plan.
       </p>
     </Modal>
   );
