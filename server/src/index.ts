@@ -97,7 +97,7 @@ app.get('/health', async (_req, reply) => {
   return reply.code(db ? 200 : 503).send({ ok: db, db, ami: ami.connected, line: line.state.ok });
 });
 
-/** État de la ligne OVH (bandeau d'alerte dans l'appli). */
+/** État de la ligne SIP (bandeau d'alerte dans l'appli). */
 app.get('/line', { preHandler: app.auth }, async () => line.state);
 
 await app.register(authRoutes);

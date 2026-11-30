@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE scenario SYSTEM "sipp.dtd">
 <!--
-  Appel entrant venant de la « ligne OVH » : l'appelant entend sonner {{DUREE_MS}} ms puis raccroche
+  Appel entrant venant de la « ligne SIP » : l'appelant entend sonner {{DUREE_MS}} ms puis raccroche
   avant tout décroché (CANCEL). {{APPELANT}}, {{DUREE_MS}}, {{SONNERIE_MAX_MS}} : remplacés par e2e/lib/sipp.ts.
 -->
 <scenario name="appel-abandonne">

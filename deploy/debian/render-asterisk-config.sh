@@ -7,7 +7,7 @@ set -euo pipefail
 APP_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 set -a; . /etc/openhotline/openhotline.env; set +a
 
-VARS='$OVH_SIP_USER $OVH_SIP_PASSWORD $OVH_SIP_DOMAIN $OVH_NUMBER $AMI_USER $AMI_PASSWORD $INTERNAL_TOKEN $API_INTERNAL_URL'
+VARS='$TRUNK_USER $TRUNK_PASSWORD $TRUNK_SERVER $TRUNK_NUMBER $AMI_USER $AMI_PASSWORD $INTERNAL_TOKEN $API_INTERNAL_URL'
 for f in "$APP_DIR"/asterisk/config/*.conf; do
   envsubst "$VARS" < "$f" > "/etc/asterisk/$(basename "$f")"
 done

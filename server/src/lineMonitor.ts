@@ -10,7 +10,7 @@ export type LineState = { ok: boolean | null; since: string; detail: string };
 const ALERT_AFTER_MS = Number(process.env.LINE_ALERT_DELAY_SEC ?? 180) * 1000;
 
 /**
- * Surveille l'inscription de la ligne OVH (et la connexion à Asterisk).
+ * Surveille l'inscription de la ligne SIP (et la connexion à Asterisk).
  * Si la ligne tombe, plus aucun appel n'arrive : bandeau rouge dans l'appli et e-mail aux administrateurs.
  */
 /** Délai après le démarrage avant de déclarer la ligne en panne si rien n'a été reçu (Asterisk injoignable). */
@@ -26,11 +26,11 @@ export class LineMonitor {
   start() {
     this.ami.on('event', (e: AmiMessage) => {
       // Événement en direct, et réponse à la vérification périodique
-      // Une seule inscription sortante configurée : celle de la ligne OVH (pjsip.conf, [ovh-reg])
+      // Une seule inscription sortante configurée : celle de la ligne SIP (pjsip.conf, [trunk-reg])
       if (e.Event === 'Registry' && e.ChannelType === 'PJSIP') {
         this.update(e.Status === 'Registered', e.Cause || e.Status);
       }
-      if (e.Event === 'OutboundRegistrationDetail' && e.ObjectName === 'ovh-reg') {
+      if (e.Event === 'OutboundRegistrationDetail' && e.ObjectName === 'trunk-reg') {
         this.update(e.Status === 'Registered', e.Status);
       }
     });
@@ -45,8 +45,8 @@ export class LineMonitor {
 
   /** Motifs Asterisk traduits pour les agents. */
   static explain(status: string) {
-    if (/reject|forbidden|401|403/i.test(status)) return 'refusée par OVH : identifiant ou mot de passe SIP, ou restriction d’adresse IP';
-    if (/unregistered|fail|timeout|408|503/i.test(status)) return 'pas de réponse du serveur OVH';
+    if (/reject|forbidden|401|403/i.test(status)) return 'refusée par l’opérateur : identifiant ou mot de passe SIP, ou restriction d’adresse IP';
+    if (/unregistered|fail|timeout|408|503/i.test(status)) return 'pas de réponse du serveur de l’opérateur';
     return status || 'non inscrite';
   }
 
@@ -56,7 +56,7 @@ export class LineMonitor {
   }
 
   private update(ok: boolean, detail: string) {
-    const explained = ok ? 'Ligne inscrite chez OVH' : LineMonitor.explain(detail);
+    const explained = ok ? 'Ligne inscrite chez l’opérateur' : LineMonitor.explain(detail);
     if (this.state.ok === ok) {
       // Même état mais motif différent : l'affichage suit, sans relancer le délai d'alerte
       if (this.state.detail !== explained) {
@@ -67,7 +67,7 @@ export class LineMonitor {
     }
     this.state = { ok, since: new Date().toISOString(), detail: explained };
     realtime.broadcast('line', this.state);
-    this.log[ok ? 'info' : 'error'](`Ligne OVH : ${this.state.detail}`);
+    this.log[ok ? 'info' : 'error'](`Ligne SIP : ${this.state.detail}`);
     clearTimeout(this.alertTimer);
     if (!ok) {
       this.alertTimer = setTimeout(() => void this.notify(false), ALERT_AFTER_MS).unref();
@@ -91,10 +91,10 @@ export class LineMonitor {
         to: alertEmails,
         subject: ok ? `${name} : la ligne de la hotline est rétablie` : `⚠ ${name} : la ligne de la hotline ne reçoit plus d’appels`,
         html: ok
-          ? `<p>La ligne OVH de la hotline est de nouveau inscrite depuis le ${when}. Les appels arrivent normalement.</p>`
-          : `<p><strong>La ligne OVH de la hotline n'est plus inscrite depuis le ${when}</strong> : les appels n'arrivent plus.</p>
+          ? `<p>La ligne SIP de la hotline est de nouveau inscrite depuis le ${when}. Les appels arrivent normalement.</p>`
+          : `<p><strong>La ligne SIP de la hotline n'est plus inscrite depuis le ${when}</strong> : les appels n'arrivent plus.</p>
              <p>Motif indiqué par le serveur : ${this.state.detail}.</p>
-             <p>Vérifier : identifiant et mot de passe SIP dans le Manager OVH, restriction d'IP, état du serveur
+             <p>Vérifier : identifiant et mot de passe SIP dans l'espace client de l'opérateur, restriction d'IP, état du serveur
              (<code>sudo asterisk -rx "pjsip show registrations"</code>).</p>`,
       });
       this.alerted = !ok;

@@ -63,10 +63,10 @@ services:
     build: ./asterisk
     restart: unless-stopped
     environment:
-      OVH_SIP_USER: ${OVH_SIP_USER}
-      OVH_SIP_PASSWORD: ${OVH_SIP_PASSWORD}
-      OVH_SIP_DOMAIN: ${OVH_SIP_DOMAIN}
-      OVH_NUMBER: ${OVH_NUMBER}
+      TRUNK_USER: ${TRUNK_USER}
+      TRUNK_PASSWORD: ${TRUNK_PASSWORD}
+      TRUNK_SERVER: ${TRUNK_SERVER}
+      TRUNK_NUMBER: ${TRUNK_NUMBER}
       PUBLIC_IP: ${PUBLIC_IP}
       AMI_USER: ${AMI_USER}
       AMI_PASSWORD: ${AMI_PASSWORD}

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE scenario SYSTEM "sipp.dtd">
 <!--
-  Appel entrant venant de la « ligne OVH » : sonne, attend le décroché, reste en ligne
+  Appel entrant venant de la « ligne SIP » : sonne, attend le décroché, reste en ligne
   {{DUREE_MS}} ms puis raccroche ; si l'agent raccroche avant, accepte son BYE.
   Pas de RTP envoyé : le banc teste la signalisation (cf. README, « Tests de bout en bout »).
   {{APPELANT}}, {{DUREE_MS}}, {{SONNERIE_MAX_MS}} : remplacés par e2e/lib/sipp.ts.

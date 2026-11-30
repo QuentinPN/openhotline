@@ -38,8 +38,8 @@ const endpointOf = (channel = '') => /^PJSIP\/(.+)-[0-9a-f]+$/.exec(channel)?.[1
 
 /**
  * Transforme les événements AMI en journal d'appels :
- *  - entrant : Newchannel sur le trunk OVH -> DialEnd ANSWER (qui a décroché) -> Hangup
- *  - sortant : DialBegin vers "...@ovh"   -> DialEnd ANSWER                   -> Hangup
+ *  - entrant : Newchannel sur le trunk SIP -> DialEnd ANSWER (qui a décroché) -> Hangup
+ *  - sortant : DialBegin vers "...@trunk" -> DialEnd ANSWER                   -> Hangup
  * Un appel est identifié par le Linkedid Asterisk (stable même après transfert).
  */
 export class CallTracker {
@@ -313,16 +313,16 @@ export class CallTracker {
   private async handle(e: AmiMessage) {
     switch (e.Event) {
       case 'Newchannel': {
-        // Premier canal d'un appel arrivant par le trunk OVH
-        // Appel arrivant de la ligne (état "Ring"), pas un appel lancé par Asterisk vers OVH
-        if (e.Uniqueid === e.Linkedid && endpointOf(e.Channel) === 'ovh' && e.ChannelStateDesc === 'Ring') {
+        // Premier canal d'un appel arrivant par le trunk SIP
+        // Appel arrivant de la ligne (état "Ring"), pas un appel lancé par Asterisk vers l'opérateur
+        if (e.Uniqueid === e.Linkedid && endpointOf(e.Channel) === 'trunk' && e.ChannelStateDesc === 'Ring') {
           await this.create(e.Linkedid, 'inbound', normalizeNumber(e.CallerIDNum), null, e.Channel);
         }
         break;
       }
       case 'DialBegin': {
         if (this.live.has(e.Linkedid)) log.info(`Sonnerie envoyée à ${e.DestChannel}`, { linkedid: e.Linkedid, dest: e.DestChannel, dialString: e.DialString });
-        const m = /^(.+)@ovh$/.exec(e.DialString ?? '');
+        const m = /^(.+)@trunk$/.exec(e.DialString ?? '');
         // Sans canal appelant (appel lancé par Asterisk lui-même) : pas un appel d'agent
         if (m && e.Channel && e.Linkedid && !this.live.has(e.Linkedid)) {
           const agentId = await this.agentId(endpointOf(e.Channel));

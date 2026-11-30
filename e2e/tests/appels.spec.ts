@@ -1,4 +1,4 @@
-// Appels entrants de bout en bout : SIPp (ligne OVH simulée) -> Asterisk -> vrais clients web (SIP.js / WebRTC).
+// Appels entrants de bout en bout : SIPp (ligne SIP simulée) -> Asterisk -> vrais clients web (SIP.js / WebRTC).
 import { expect, test, type AgentPage } from '../lib/agents';
 import { callsFrom } from '../lib/api';
 import { incomingCall, randomCaller, type SippCall } from '../lib/sipp';

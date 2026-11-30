@@ -45,7 +45,7 @@ const fakeQuery: any = async (sql: string, params: any[] = []) => {
   return { rows: [] }; // settings, etc.
 };
 
-const newchannel = { Event: 'Newchannel', Uniqueid: 'L1', Linkedid: 'L1', Channel: 'PJSIP/ovh-0000001a', ChannelStateDesc: 'Ring', CallerIDNum: '0102030405' };
+const newchannel = { Event: 'Newchannel', Uniqueid: 'L1', Linkedid: 'L1', Channel: 'PJSIP/trunk-0000001a', ChannelStateDesc: 'Ring', CallerIDNum: '0102030405' };
 const dialEnd = { Event: 'DialEnd', Linkedid: 'L1', DestChannel: 'PJSIP/alice-0000001b', DialStatus: 'ANSWER' };
 const hangup = { Event: 'Hangup', Uniqueid: 'L1', Linkedid: 'L1' };
 
@@ -225,7 +225,7 @@ describe('CallTracker', () => {
     assert.equal(busyDuringUpdate, true);
     assert.deepEqual(wraps, [7]);
 
-    ami.emit('event', { Event: 'DialBegin', Linkedid: 'L2', Channel: 'PJSIP/alice-0000002a', DialString: '0102030405@ovh' });
+    ami.emit('event', { Event: 'DialBegin', Linkedid: 'L2', Channel: 'PJSIP/alice-0000002a', DialString: '0102030405@trunk' });
     await tracker.idle();
     assert.ok(tracker.busyAgents().has(7), 'appel sortant non décroché : agent occupé');
   });
@@ -266,7 +266,7 @@ describe('CallTracker', () => {
       return ok(sql, p);
     };
     ami.emit('connected');
-    ami.emit('event', { Event: 'CoreShowChannel', Uniqueid: 'L1', Linkedid: 'L1', Channel: 'PJSIP/ovh-0000001a' });
+    ami.emit('event', { Event: 'CoreShowChannel', Uniqueid: 'L1', Linkedid: 'L1', Channel: 'PJSIP/trunk-0000001a' });
     ami.emit('event', { Event: 'CoreShowChannelsComplete' });
     await tracker.idle();
     (pool as any).query = ok;

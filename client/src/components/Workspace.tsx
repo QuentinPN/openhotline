@@ -214,7 +214,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
           setContactsVersion((v) => v + 1);
         } else if (m.type === 'line') {
           const l = m.data as LineState;
-          logger[l.ok ? 'info' : 'warn'](`Ligne OVH : ${l.detail}`);
+          logger[l.ok ? 'info' : 'warn'](`Ligne SIP : ${l.detail}`);
           setLine(l);
         } else if (m.type === 'branding') {
           setBranding(m.data as Branding);

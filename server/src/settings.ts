@@ -20,7 +20,7 @@ export type HotlineSettings = {
   reportsAuto: boolean;
   /** Secondes sans sonnerie après chaque appel, pour finir la note (0 = aucune) */
   wrapUpSeconds: number;
-  /** Prévenus par e-mail si la ligne OVH tombe */
+  /** Prévenus par e-mail si la ligne SIP tombe */
   alertEmails: string[];
   /** Niveau des journaux techniques : info (normal), debug (détaillé), trace (tout) */
   logLevel: 'info' | 'debug' | 'trace';

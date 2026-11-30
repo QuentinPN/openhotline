@@ -5,7 +5,7 @@ export function formatNumber(n: string | null | undefined): string {
   return n;
 }
 
-/** Saisie libre -> chaîne à composer (OVH attend 0033... plutôt que +33...). */
+/** Saisie libre -> chaîne à composer (l'opérateur attend 0033... plutôt que +33...). */
 export function toDialable(input: string): string {
   const n = input.replace(/[^\d+*#]/g, '');
   return n.startsWith('+') ? '00' + n.slice(1) : n;

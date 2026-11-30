@@ -29,7 +29,7 @@ Chemins : `server/src/` abrégé `S/`, `client/src/` abrégé `C/`, `mobile/andr
 | M-CALL | Ligne `calls` en base | Explicite | `calls.status` CHECK {ringing, answered, missed, failed} + `answered_at`, `ended_at`, `after_hours`, `voicemail_sec`, `callback_at`, `assigned_to`, `last_agent_id` (détenteur final, B37) (`S/db/schema.sql`) | Serveur/DB |
 | M-LIVE | Appel suivi en mémoire | Implicite | `CallTracker.live: Map<linkedid, LiveCall>` avec `answered`, `inMessage`, `agentId` = détenteur courant (`S/callTracker.ts`) | Serveur |
 | M-AMI | Connexion AMI | Explicite | `connected` + socket (`S/ami.ts`) | Serveur |
-| M-LINE | Surveillance ligne OVH | Explicite | `state.ok` {null,true,false}, `alerted`, `alertTimer` (`S/lineMonitor.ts`) | Serveur |
+| M-LINE | Surveillance ligne SIP | Explicite | `state.ok` {null,true,false}, `alerted`, `alertTimer` (`S/lineMonitor.ts`) | Serveur |
 | M-PRES | Présence agent (en ligne / pause / après-appel / occupé) | Implicite (3 variables + dérivé) | `sockets`, `presence` (persistée : `agents.presence`), `wrap`/`wrapTimers`, heartbeat (`S/realtime.ts`) + `CallTracker.busyAgents` | Serveur (+ affichage `C/components/Team.tsx`) |
 | M-ACC | Compte agent | Explicite | `agents.active`, `is_admin`, `token_version` (`S/routes/agents.ts`) | Serveur/DB |
 | M-TOK | Session, jetons, anti-bruteforce | Implicite | JWT 12 h / jeton appareil 30 j portant `tv` (`agents.token_version`), `Map` de throttle (`S/index.ts`, `S/routes/auth.ts`, `S/config.ts`) | Serveur |
@@ -55,7 +55,7 @@ Chemins : `server/src/` abrégé `S/`, `client/src/` abrégé `C/`, `mobile/andr
 
 ```mermaid
 flowchart LR
-  OVH[Trunk OVH] --> DP["Dialplan Asterisk<br/>M-DIAL"]
+  TRUNK[Trunk SIP] --> DP["Dialplan Asterisk<br/>M-DIAL"]
   DP -- "CURL /internal/route, /ring-targets, /message" --> API["Routes internal<br/>(S/routes/internal.ts)"]
   API -- "cibles = en ligne, disponible, non occupé" --> PRES["M-PRES"]
   DP -- "événements AMI: Newchannel, DialBegin, DialEnd, Hangup" --> AMI["M-AMI"]
@@ -92,8 +92,8 @@ Couplages clés : `M-LIVE` pilote la disponibilité (`busyAgents`, `waiting()`),
 
 | De | Déclencheur | Vers | Code |
 |---|---|---|---|
-| (aucun) | Newchannel trunk `ovh`, Ring, Uniqueid = Linkedid | `ringing` (inbound) | `callTracker.ts` : `handle()` / création d'appel |
-| (aucun) | DialBegin `...@ovh` sans `live` | `ringing` (outbound) | `callTracker.ts` : `handle()` |
+| (aucun) | Newchannel trunk `trunk`, Ring, Uniqueid = Linkedid | `ringing` (inbound) | `callTracker.ts` : `handle()` / création d'appel |
+| (aucun) | DialBegin `...@trunk` sans `live` | `ringing` (outbound) | `callTracker.ts` : `handle()` |
 | `ringing` | `GET /internal/message` (`toMessage`) | `missed` (conditionnel `AND status='ringing'`) | `callTracker.ts` : `toMessage()` |
 | `ringing`/autre | DialEnd ANSWER | `answered` (UPDATE **inconditionnel**, mais exécuté dans l'ordre de la file : jamais après le Hangup du même appel) | `callTracker.ts` : `enqueue()` -> `handle()` DialEnd |
 | tout | Hangup du canal Uniqueid = Linkedid | `answered` si `answered_at`, sinon `missed` (inbound) / `failed` (outbound) ; `ended_at = now` | `callTracker.ts` : `handle()` Hangup -> `finalize()` |
@@ -181,7 +181,7 @@ Consommateurs : `syncAgentsToAsterisk` (`S/index.ts`) et `LineMonitor` écoutent
 
 | De | Déclencheur | Vers | Code |
 |---|---|---|---|
-| null / true | Registry != Registered, OutboundRegistrationDetail(ovh-reg) != Registered, ou AMI `disconnected` | false, timer 180 s -> `notify(false)` | `S/lineMonitor.ts` : `update()` |
+| null / true | Registry != Registered, OutboundRegistrationDetail(trunk-reg) != Registered, ou AMI `disconnected` | false, timer 180 s -> `notify(false)` | `S/lineMonitor.ts` : `update()` |
 | false / null | Registered | true, `clearTimeout`, `notify(true)` si `alerted` | `lineMonitor.ts` : `update()` |
 | tout | même `ok`, motif différent | `detail` mis à jour et rediffusé, sans relancer le délai d'alerte | `lineMonitor.ts` : `update()` |
 | tout | timer 180 s échu alors que `ok` a changé | `notify(false)` abandonné (pas d'e-mail périmé) ; `notify(true)` remet `alerted` à false même sans destinataire | `lineMonitor.ts` : `notify()` |
@@ -749,7 +749,7 @@ Tri par sévérité. Colonne « Conf. » : Confirmé (C) ou Probable (P). Le sta
 #### B32 : LineMonitor : état inconnu perpétuel, e-mail tardif, motif ignoré (C)
 - **Scénario.** (a) AMI jamais connectée au démarrage : `disconnected` jamais émis (garde `if (this.connected)`), `state.ok` reste `null`, aucun bandeau ni e-mail. (b) `notify(false)` du timer peut finir **après** le rétablissement : e-mail « coupée » avec les `since/detail` du rétablissement, `alerted = true`, alors que « rétablie » n'a pas été envoyé (fenêtre étroite). (c) `update()` ignore les changements de motif si `ok` est inchangé ; tout statut Registry != `Registered` bascule en rouge (P pour les statuts transitoires). (d) `notify(true)` sans destinataire ne remet pas `alerted` à faux.
 - **Preuve.** `server/src/ami.ts` — `close` ; `server/src/lineMonitor.ts` — `update()`, `notify()`.
-- **Impact.** Panne OVH non signalée, alertes trompeuses.
+- **Impact.** Panne de la ligne SIP non signalée, alertes trompeuses.
 - **Statut.** Corrigé (issue #11, test `server/src/lineMonitor.test.ts`) : délai de vérification initiale (`INITIAL_CHECK_MS`) ; motif rediffusé si `ok` inchangé ; `notify` abandonné si l'état a changé ; `alerted` remis à faux au rétablissement. Reste : statuts Registry transitoires comptés en panne.
 
 ### P3 : mineur

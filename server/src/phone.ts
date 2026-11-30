@@ -2,7 +2,7 @@ import { config } from './config.js';
 
 /**
  * Normalise un numéro au format E.164 pour pouvoir le retrouver dans le carnet,
- * quel que soit le format envoyé par OVH (0033..., +33..., 06...).
+ * quel que soit le format envoyé par l'opérateur (0033..., +33..., 06...).
  */
 export function normalizeNumber(raw: string | null | undefined): string | null {
   if (!raw) return null;

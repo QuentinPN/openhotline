@@ -9,7 +9,7 @@ import { clearMfa } from '../mfa.js';
 import { PASSWORD_ERROR, validPassword } from '../password.js';
 import { confirmPassword, hashPassword, randomSecret } from './auth.js';
 
-const RESERVED = new Set(['ovh', 'admin-api', 's']);
+const RESERVED = new Set(['trunk', 'admin-api', 's']);
 
 /** Condition SQL « un autre administrateur actif existe » (paramètre $1 = agent concerné). */
 const OTHER_ACTIVE_ADMIN = 'EXISTS (SELECT 1 FROM agents WHERE is_admin AND active AND id <> $1)';

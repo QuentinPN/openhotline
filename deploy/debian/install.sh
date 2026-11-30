@@ -40,11 +40,11 @@ apt-get install -y -qq openssl curl ca-certificates gnupg rsync gettext-base >/d
 if [ ! -f "$ENV_FILE" ]; then
   log "Configuration initiale"
   echo "Infos de la ligne SIP : dans l'espace client de votre opérateur téléphonique."
-  ask OVH_SIP_USER     "Identifiant SIP (ex : 0033123456789)"
-  ask OVH_SIP_PASSWORD "Mot de passe SIP"
-  ask OVH_SIP_DOMAIN   "Serveur SIP (registrar, ex : sip.operateur.fr)"
-  [ -n "$OVH_SIP_DOMAIN" ] || die "Le serveur SIP est obligatoire."
-  ask OVH_NUMBER       "Numéro présenté en sortant" "$OVH_SIP_USER"
+  ask TRUNK_USER     "Identifiant SIP (ex : 0033123456789)"
+  ask TRUNK_PASSWORD "Mot de passe SIP"
+  ask TRUNK_SERVER   "Serveur SIP (registrar, ex : sip.operateur.fr)"
+  [ -n "$TRUNK_SERVER" ] || die "Le serveur SIP est obligatoire."
+  ask TRUNK_NUMBER       "Numéro présenté en sortant" "$TRUNK_USER"
   ask DOMAIN           "Nom de domaine de l'appli (ou IP du serveur pour un test)" "$(hostname -f)"
   ask PUBLIC_IP        "IP publique du serveur" "$(curl -fsS4 --max-time 5 https://api.ipify.org || true)"
   ask ADMIN_PASSWORD   "Mot de passe du compte admin de l'appli" "$(openssl rand -base64 12)"
@@ -59,10 +59,10 @@ if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<EOF
 # OpenHotline - configuration (générée le $(date +%F)).
 # Après modification : sudo bash $APP_DIR/deploy/debian/install.sh
-OVH_SIP_USER='$OVH_SIP_USER'
-OVH_SIP_PASSWORD='$OVH_SIP_PASSWORD'
-OVH_SIP_DOMAIN='$OVH_SIP_DOMAIN'
-OVH_NUMBER='$OVH_NUMBER'
+TRUNK_USER='$TRUNK_USER'
+TRUNK_PASSWORD='$TRUNK_PASSWORD'
+TRUNK_SERVER='$TRUNK_SERVER'
+TRUNK_NUMBER='$TRUNK_NUMBER'
 DOMAIN='$DOMAIN'
 PUBLIC_IP='$PUBLIC_IP'
 LETSENCRYPT_EMAIL='$LETSENCRYPT_EMAIL'

@@ -11,7 +11,7 @@ const ENV_FILE = path.join(E2E_DIR, '.env.e2e');
 
 const PROJECT = 'openhotline-e2e';
 const WEB_PORT = 18080;
-/** Réseau Docker fixe : l'IP de SIPp doit être connue d'Asterisk au démarrage (« ligne OVH »). */
+/** Réseau Docker fixe : l'IP de SIPp doit être connue d'Asterisk au démarrage (« ligne SIP »). */
 const SUBNET = '172.30.99.0/24';
 const SIPP_IP = '172.30.99.10';
 
@@ -52,11 +52,11 @@ export function writeStackEnv(): string {
     AMI_PASSWORD: strongSecret(),
     ADMIN_USERNAME,
     ADMIN_PASSWORD: adminPassword,
-    // Ligne OVH simulée : SIPp
-    OVH_SIP_USER: 'e2e',
-    OVH_SIP_PASSWORD: strongSecret(),
-    OVH_SIP_DOMAIN: SIPP_IP,
-    OVH_NUMBER: HOTLINE_NUMBER,
+    // Ligne SIP simulée : SIPp
+    TRUNK_USER: 'e2e',
+    TRUNK_PASSWORD: strongSecret(),
+    TRUNK_SERVER: SIPP_IP,
+    TRUNK_NUMBER: HOTLINE_NUMBER,
     PUBLIC_IP: '',
     // Une seule origine pour le navigateur : Caddy (même routage qu'en production)
     DOMAIN: ':80',

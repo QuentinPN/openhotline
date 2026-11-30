@@ -1,7 +1,7 @@
 # Banc de test de bout en bout : surcharge de ../docker-compose.yml, lancée par e2e/stack.ts.
 # Pile isolée (projet « openhotline-e2e », volumes propres, réseau fixe) : seul Caddy est publié,
-# sur 127.0.0.1. La « ligne OVH » est simulée par SIPp, dont l'adresse IP sert d'OVH_SIP_DOMAIN :
-# Asterisk l'identifie comme l'endpoint ovh (identify_by=ip) et ses appels entrent dans [from-ovh],
+# sur 127.0.0.1. La « ligne SIP » est simulée par SIPp, dont l'adresse IP sert de TRUNK_SERVER :
+# Asterisk l'identifie comme l'endpoint trunk (identify_by=ip) et ses appels entrent dans [from-trunk],
 # sans rien changer à la configuration de production.
 services:
   db:

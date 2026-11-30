@@ -300,7 +300,7 @@ export function Settings({ isAdmin }: { isAdmin: boolean }) {
             />
           </label>
           <p className="muted small">
-            Si la ligne OVH reste déconnectée plus de 3 minutes, ces adresses reçoivent une alerte, puis un message quand elle est rétablie.
+            Si la ligne SIP reste déconnectée plus de 3 minutes, ces adresses reçoivent une alerte, puis un message quand elle est rétablie.
             Un bandeau rouge s'affiche aussi pour tous les agents.
           </p>
         </Section>
