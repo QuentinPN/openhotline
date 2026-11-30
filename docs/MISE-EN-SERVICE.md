@@ -115,7 +115,7 @@ Cochez chaque point dans l'ordre. En cas d'échec, voyez la section **Dépannage
 
 ## 4. Installer les applis des agents
 
-Les liens se trouvent sur la page de connexion de l'appli (*Installer l'appli : Windows · Android*).
+Les liens se trouvent sur la page de connexion de l'appli (*Installer l'appli : Windows · Android*). Le serveur sert les applis déposées dans son dossier `livrables/` (ex. applis à la marque), sinon celles de la dernière release GitHub (voir le README, « Applis des agents »).
 
 ### Windows
 

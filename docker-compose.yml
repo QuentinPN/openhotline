@@ -41,6 +41,9 @@ services:
       VOICEMAIL_DIR: /data/voicemail
       GREETINGS_DIR: /data/greetings
       LOG_DIR: /data/logs
+      # Applis à installer : celles de livrables/ (ex. à la marque), sinon la dernière release (RELEASES_URL)
+      DOWNLOADS_DIR: /data/livrables
+      RELEASES_URL: ${RELEASES_URL:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -51,6 +54,7 @@ services:
       - voicemail:/data/voicemail
       - greetings:/data/greetings
       - logs:/data/logs
+      - ./livrables:/data/livrables:ro
     ports:
       # Local par défaut (Caddy passe par le réseau Docker) ; BIND_ADDR=0.0.0.0 seulement pour un test sur le réseau local
       - "${BIND_ADDR:-127.0.0.1}:3000:3000"

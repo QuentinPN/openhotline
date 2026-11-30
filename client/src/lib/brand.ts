@@ -1,3 +1,5 @@
+import { apiBase } from './apiBase';
+
 /** Nom par défaut de l'application (hors fichier statique index.html). Le nom affiché est celui choisi dans
  *  Réglages > Apparence : appName() / useBranding() de lib/branding.ts. */
 export const APP_NAME = 'OpenHotline';
@@ -5,9 +7,9 @@ export const APP_NAME = 'OpenHotline';
 /** En-tête SIP posé par Asterisk sur l'appel à prendre (asterisk/config/extensions.conf : garder le même nom). */
 export const CLAIM_HEADER = 'X-OpenHotline-Claim';
 
-/** Livrables servis sur /telechargements/. Noms techniques et fixes, indépendants de APP_NAME ;
- *  ce sont ceux que produit scripts/build-livrables.sh. */
+/** Applis à installer, servies par l'API (server/src/routes/downloads.ts) : livrables du serveur s'il en a,
+ *  sinon redirection vers la dernière release publiée. */
 export const DOWNLOADS = {
-  windows: '/telechargements/OpenHotline-Setup.exe',
-  android: '/telechargements/OpenHotline.apk',
+  windows: `${apiBase}/telechargements/windows`,
+  android: `${apiBase}/telechargements/android`,
 };
