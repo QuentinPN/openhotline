@@ -57,25 +57,21 @@ test('transfert : A décroche et transfère à B, B reprend l’appelant', async
     .toEqual([expect.objectContaining({ status: 'answered', agent_name: 'Alice Transfert', last_agent_name: 'Bruno Transfert' })]);
 });
 
-// Écart constaté : après le REFER, Asterisk notifie le succès du transfert (NOTIFY « SIP/2.0 200 OK ») mais
-// n'envoie pas de BYE à A, et le client ne raccroche pas de lui-même (client/src/lib/softphone.ts, transfer).
-// A reste « En communication » sans correspondant, et son softphone refuse les appels suivants (486) tant qu'il
-// n'a pas raccroché à la main.
-test.fixme('transfert : A est libéré dès que B a repris l’appel', async ({ connectAgents }) => {
+// Asterisk ne raccroche pas A après un transfert réussi (il notifie seulement « SIP/2.0 200 OK ») : c'est le client
+// qui quitte l'appel à ce NOTIFY. Sans cela A resterait « En communication » et refuserait les appels suivants (486).
+test('transfert : A est libéré dès que B a repris l’appel', async ({ connectAgents }) => {
   const [alice, bruno] = await connectAgents('Alice Liberee', 'Bruno Liberee');
   const call = await answerThenTransfer(alice, bruno, randomCaller());
   await expect(alice.idle).toBeVisible();
+  expect(call.ended).toBe(false);
   await bruno.hangup();
   await call.done;
 });
 
-// Écart constaté : le client compose la cible du transfert avec toDialable() (client/src/lib/softphone.ts, transfer),
-// qui ne garde que les chiffres. Vers « bruno2 » (identifiant valide : lettres minuscules et chiffres), le REFER part
-// vers « 2 » : extension inexistante, transfert refusé, Bruno ne sonne pas (Asterisk : « target does not exist »).
-// Avec plusieurs chiffres (ex. « agent2030 »), [from-agents] le prend pour un numéro externe interdit (Hangup 21) :
-// l'appelant est raccroché au lieu d'être transféré.
-test.fixme('transfert vers un collègue dont l’identifiant contient des chiffres', async ({ connectAgents }) => {
-  const [alice, bruno] = await connectAgents('Alice Chiffres', { displayName: 'Bruno Chiffres', username: 'bruno2' });
+// Le REFER vise l'identifiant du collègue tel quel : « agent2030 » est une extension interne de [from-agents],
+// pas un numéro à nettoyer avec toDialable() (qui l'aurait réduit à « 2030 », rejeté comme appel externe).
+test('transfert vers un collègue dont l’identifiant contient des chiffres', async ({ connectAgents }) => {
+  const [alice, bruno] = await connectAgents('Alice Chiffres', { displayName: 'Agent Chiffres', username: 'agent2030' });
   const call = await answerThenTransfer(alice, bruno, randomCaller());
   expect(call.ended).toBe(false);
   await bruno.hangup();

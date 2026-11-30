@@ -39,7 +39,7 @@ export async function configureHotline() {
 /** Agent à créer : nom affiché seul (identifiant aléatoire) ou identifiant imposé */
 export type AgentSpec = string | { displayName: string; username: string };
 
-/** Identifiant aléatoire en lettres seules (les chiffres d'un identifiant gênent le transfert, cf. tests/appels.spec.ts) */
+/** Identifiant aléatoire en lettres seules (le cas des chiffres a son propre test de transfert, tests/appels.spec.ts) */
 const randomUsername = () => 'agent' + [...randomBytes(8)].map((b) => String.fromCharCode(97 + (b % 26))).join('');
 
 /** Nouvel agent (sans 2FA ni passkey) : identifiant unique par test, compte SIP généré par l'API. */

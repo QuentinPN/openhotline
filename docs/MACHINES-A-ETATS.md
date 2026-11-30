@@ -397,7 +397,7 @@ sip.js ré-enregistre seul à 99 % de `expires = 300` ; `reconnectionAttempts: 0
 - INV-SESS-1 : `session !== null` <=> `call !== null`.
 - INV-SESS-2 : `answer()` est idempotent (un seul `accept` par invitation). Appliqué (issue #4) : sans effet sauf si `session.state === Initial` et `call.state === 'incoming'`.
 - INV-SESS-3 : `end()` ne touche que la session qu'il termine.
-- INV-SESS-4 : toute action d'appel (transfert, attente) ne s'exécute qu'une fois à la fois, avec retour d'erreur fidèle. Appliqué (B43, B45) : `controlBusy` dans `softphone.ts` ; messages d'erreur centralisés dans `C/lib/sipErrors.ts` (`callErrorMessage`, tests `sipErrors.test.ts`).
+- INV-SESS-4 : toute action d'appel (transfert, attente) ne s'exécute qu'une fois à la fois, avec retour d'erreur fidèle. Appliqué (B43, B45) : `controlBusy` dans `softphone.ts` (relâché à l'issue du transfert : échec ou fin de session) ; transfert vers un collègue par son identifiant tel quel (`toDialable` ne sert qu'aux numéros saisis) ; messages d'erreur centralisés dans `C/lib/sipErrors.ts` (`callErrorMessage`, tests `sipErrors.test.ts`).
 - INV-SESS-6 : l'affichage de l'appelant suit `lookup.contacts` (B38) : un contact -> sa fiche ; plusieurs -> libellé `lookupLabel` et boutons de choix (`pickedId`, remis à zéro à chaque appel) ; société et priorité du contact choisi, ou priorité si l'un d'eux est prioritaire (`PhonePanel.tsx`).
 - INV-SESS-5 : la note de fin d'appel n'est pas perdue (B31) : `sendNote` conserve le texte et l'erreur, bouton « Réessayer » (`unsent`) ; la fiche `lookup` ignore les réponses d'un appel antérieur (B42) ; `stop()` raccroche l'appel en cours (B44).
 
@@ -410,11 +410,12 @@ sip.js ré-enregistre seul à 99 % de `expires = 300` ; `reconnectionAttempts: 0
 | calling | Established | active | `softphone.ts` |
 | active | `toggleMute` | muted inversé (local) | `softphone.ts` |
 | active | `toggleHold` -> re-INVITE OK | held inversé | `softphone.ts` |
-| active | `transfer` -> REFER | aucun changement local | `softphone.ts` |
+| active | `transfer` -> REFER, puis NOTIFY sipfrag 2xx (`transferOutcome`) | BYE envoyé (`hangup()`), puis Terminated -> `end()` : l'agent est libre (Asterisk n'envoie pas de BYE après un transfert) | `softphone.ts` : `transfer()` |
+| active | `transfer` -> REFER rejeté ou NOTIFY sipfrag >= 300 | reste active avec l'appelant, `controlBusy` relâché, erreur « Transfert impossible » | `softphone.ts` : `transfer()` |
 | tout | `hangup()` | BYE/CANCEL/reject ; état changé seulement à Terminated | `softphone.ts` : `hangup()` |
 | tout | Terminated | `end()` -> `call = null`, `session = null` | `softphone.ts` |
 
-**Transitions/états invalides atteignables.** Deuxième `answer()` pendant Establishing => « Micro inaccessible » trompeur (B22, **corrigé**) ; erreur d'`invite()` présentée comme micro (B43, **corrigé** : `C/lib/sipErrors.ts`, garde `registered` dans `dial()`) ; transfert/attente sans garde (B45, **corrigé** : `controlBusy`) ; note de fin d'appel perdue (B31, **corrigé**) ; fiche `lookup` d'un appel antérieur (B42, **corrigé**) ; déconnexion en appel sans raccrochage (B44, **corrigé**) ; `end()` inconditionnel et session zombie après coupure (section 6).
+**Transitions/états invalides atteignables.** Deuxième `answer()` pendant Establishing => « Micro inaccessible » trompeur (B22, **corrigé**) ; erreur d'`invite()` présentée comme micro (B43, **corrigé** : `C/lib/sipErrors.ts`, garde `registered` dans `dial()`) ; transfert/attente sans garde (B45, **corrigé** : `controlBusy`) ; agent resté en ligne après un transfert abouti et transfert vers un identifiant à chiffres (**corrigés** : NOTIFY sipfrag 2xx, identifiant utilisé tel quel) ; note de fin d'appel perdue (B31, **corrigé**) ; fiche `lookup` d'un appel antérieur (B42, **corrigé**) ; déconnexion en appel sans raccrochage (B44, **corrigé**) ; `end()` inconditionnel et session zombie après coupure (section 6).
 
 ### 3.16 C-RING : sonnerie web
 

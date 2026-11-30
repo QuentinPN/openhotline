@@ -13,7 +13,7 @@ import type { SipConfig } from './api';
 import { createBackoff } from './backoff';
 import { toDialable } from './format';
 import { logger } from './logger';
-import { callErrorMessage, sipStatusMessage } from './sipErrors';
+import { callErrorMessage, sipStatusMessage, transferOutcome } from './sipErrors';
 
 /** Journaux de SIP.js renvoyés vers le journal de l'appli (trace = messages SIP complets). */
 const sipLog = (level: string, category: string, _label: string | undefined, content: string) => {
@@ -23,6 +23,8 @@ const sipLog = (level: string, category: string, _label: string | undefined, con
 };
 
 const REGISTER_ERROR = 'Inscription à la ligne refusée';
+/** Délai max. sans issue finale d'un transfert (NOTIFY sipfrag absent ou mal formé) avant de le déclarer échoué. */
+const TRANSFER_TIMEOUT_MS = 30_000;
 
 export type PhoneCall = {
   state: 'incoming' | 'calling' | 'active';
@@ -53,6 +55,7 @@ export class Softphone {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   // Attente/transfert en cours : évite les doubles REFER / re-INVITE simultanés
   private controlBusy = false;
+  private transferTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Retour du réseau : on n’attend pas la fin du délai de reconnexion
   private onOnline = () => {
@@ -241,13 +244,45 @@ export class Softphone {
     this.sdh?.sendDtmf(tone);
   }
 
-  /** Transfert direct vers un collègue (identifiant) ou un numéro externe. */
-  transfer(target: string) {
-    const uri = UserAgent.makeURI(`sip:${toDialable(target) || target}@${this.cfg.domain}`);
-    logger.info('Transfert', { target });
-    if (!uri || this.session?.state !== SessionState.Established || this.controlBusy) return;
+  /**
+   * Transfert direct vers un collègue. `agent` est son identifiant, utilisé tel quel (extension interne de
+   * `[from-agents]`) : pas de `toDialable`, qui effacerait les lettres d'un identifiant comme « bruno2 ».
+   * Asterisk n'envoie pas de BYE après un transfert réussi : c'est le NOTIFY sipfrag 2xx qui libère l'agent.
+   */
+  transfer(agent: string) {
+    const uri = UserAgent.makeURI(`sip:${agent}@${this.cfg.domain}`);
+    const s = this.session;
+    logger.info('Transfert', { agent });
+    if (!uri || s?.state !== SessionState.Established || this.controlBusy) return;
     this.controlBusy = true;
-    this.session.refer(uri).catch((e) => logger.error('Transfert impossible', { error: String(e) })).finally(() => (this.controlBusy = false));
+    let settled = false; // issue finale connue : fail et le délai de garde ne s'appliquent plus
+    const settle = () => {
+      settled = true;
+      clearTimeout(this.transferTimer);
+    };
+    const fail = (reason: string) => {
+      if (settled) return;
+      settle();
+      logger.error('Transfert impossible', { agent, reason });
+      this.controlBusy = false;
+      if (this.session === s) this.set({ error: 'Transfert impossible' });
+    };
+    this.transferTimer = setTimeout(() => this.session === s && fail('aucun résultat reçu'), TRANSFER_TIMEOUT_MS);
+    s.refer(uri, {
+      requestDelegate: { onReject: (r) => fail(`REFER refusé (${r.message.statusCode})`) },
+      // Avec ce rappel, le NOTIFY n'est plus accepté automatiquement par SIP.js
+      onNotify: (n) => {
+        void n.accept();
+        const outcome = transferOutcome(n.request.body);
+        if (outcome === 'failed') fail(`NOTIFY ${n.request.body.trim()}`);
+        else if (outcome === 'done') {
+          settle();
+          if (this.session !== s) return;
+          logger.info('Transfert abouti, appel quitté', { agent });
+          this.hangup();
+        } else if (/^terminated/i.test(n.request.getHeader('Subscription-State')?.trim() ?? '')) fail('NOTIFY terminé sans résultat');
+      },
+    }).catch((e) => fail(String(e)));
   }
 
   private get sdh() {
@@ -314,6 +349,7 @@ export class Softphone {
     if (from && this.session !== from) return;
     this.session = null;
     this.controlBusy = false;
+    clearTimeout(this.transferTimer);
     this.audio.srcObject = null;
     this.set({ call: null });
   }
