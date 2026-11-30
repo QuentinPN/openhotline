@@ -116,7 +116,7 @@ fn create_main_window(app: &AppHandle, server: Option<Url>, start_hidden: bool) 
     };
     let handle = app.clone();
     let window = WebviewWindowBuilder::new(app, MAIN, url)
-        .title("OpenHotline")
+        .title(&app.package_info().name)
         .inner_size(1280.0, 800.0)
         .min_inner_size(380.0, 560.0)
         .visible(!start_hidden)
@@ -177,7 +177,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![set_server])
         .setup(|app| {
             let handle = app.handle().clone();
-            log::info!("OpenHotline {} démarré", app.package_info().version);
+            log::info!("{} {} démarré", app.package_info().name, app.package_info().version);
             let mut cfg = load_config(&handle);
 
             // Premier lancement : démarrage avec Windows activé par défaut (une hotline doit tourner)
@@ -195,7 +195,9 @@ pub fn run() {
             create_main_window(&handle, server.clone(), started_by_windows && server.is_some())?;
 
             // ---- Icône près de l'horloge
-            let open = MenuItem::with_id(app, "open", "Ouvrir OpenHotline", true, None::<&str>)?;
+            // Nom du produit : celui du build (productName, cf. BRAND_NAME de scripts/build-livrables.sh)
+            let name = app.package_info().name.clone();
+            let open = MenuItem::with_id(app, "open", format!("Ouvrir {name}"), true, None::<&str>)?;
             let autostart = CheckMenuItem::with_id(
                 app,
                 "autostart",
@@ -223,7 +225,7 @@ pub fn run() {
             let (autostart_item, shortcuts_item) = (autostart.clone(), shortcuts.clone());
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("OpenHotline")
+                .tooltip(&name)
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {

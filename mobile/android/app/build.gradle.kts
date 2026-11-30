@@ -33,6 +33,15 @@ android {
         }
     }
 
+    // Marque du build (scripts/build-livrables.sh, BRAND_NAME / BRAND_ICON) : dossier de ressources et d'assets
+    // (nom, icônes, page de configuration) qui remplacent ceux de src/main pour l'APK de release, sans les modifier.
+    providers.gradleProperty("brandDir").orNull?.let { dir ->
+        sourceSets.getByName("release") {
+            res.srcDir("$dir/res")
+            assets.srcDir("$dir/assets")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
