@@ -3,12 +3,18 @@
 import { useSyncExternalStore } from 'react';
 import { apiBase } from './apiBase';
 import { APP_NAME } from './brand';
-import { PRESETS, themeVars, type ColorMode, type Scheme } from './theme';
+import { presetById, themeVars, type ColorMode, type Preset, type Scheme } from './theme';
 
-/** Marque publique (GET /branding, cf. server/src/branding.ts publicBranding) ; `logoUrl` relatif à l'API, null = logo par défaut. */
-export type Branding = { name: string; slug: string; preset: string; accent: string | null; logoUrl: string | null };
+/**
+ * Marque publique (GET /branding, cf. server/src/branding.ts publicBranding) ; `logoUrl` relatif à l'API, null = logo
+ * par défaut ; `presets` : préréglages proposés (le premier est celui par défaut), définis par le serveur seul.
+ */
+export type Branding = { name: string; slug: string; preset: string; accent: string | null; logoUrl: string | null; presets: Preset[] };
 
-export const DEFAULT_BRANDING: Branding = { name: APP_NAME, slug: APP_NAME.toLowerCase(), preset: PRESETS[0].id, accent: null, logoUrl: null };
+/** Repli si le serveur ne répond pas à temps et qu'aucune marque n'est en cache : nom par défaut, couleurs du système. */
+const FALLBACK_BRANDING: Branding = { name: APP_NAME, slug: APP_NAME.toLowerCase(), preset: '', accent: null, logoUrl: null, presets: [] };
+/** Attente maximale de la marque au premier lancement sur un appareil, avant d'afficher le repli. */
+const BRANDING_WAIT_MS = 3000;
 /** Logo par défaut, fourni avec l'appli web (public/icon.svg). */
 const DEFAULT_LOGO = '/icon.svg';
 
@@ -32,17 +38,20 @@ function store(key: string, value: unknown) {
 }
 
 const storedMode = readStored<ColorMode>(MODE_KEY);
-/** Marque stockée utilisable telle quelle (forme vérifiée) ; sinon ignorée. */
+/** Marque stockée utilisable telle quelle (forme vérifiée, préréglages compris) ; sinon ignorée. */
 const isBranding = (b: unknown): b is Branding => {
   const o = b as Record<string, unknown> | null;
   return (
     !!o && typeof o === 'object' &&
     typeof o.name === 'string' && !!o.name && typeof o.slug === 'string' && typeof o.preset === 'string' &&
-    (o.accent === null || typeof o.accent === 'string') && (o.logoUrl === null || typeof o.logoUrl === 'string')
+    (o.accent === null || typeof o.accent === 'string') && (o.logoUrl === null || typeof o.logoUrl === 'string') &&
+    Array.isArray(o.presets) && o.presets.length > 0
   );
 };
 const storedBranding = readStored<unknown>(BRANDING_KEY);
-let branding: Branding = isBranding(storedBranding) ? storedBranding : DEFAULT_BRANDING;
+/** `known` : marque en cache ou reçue du serveur (ou attente dépassée) ; avant, ni nom ni logo ne sont affichés. */
+let known = isBranding(storedBranding);
+let branding: Branding = known ? (storedBranding as Branding) : FALLBACK_BRANDING;
 let mode: ColorMode = storedMode === 'light' || storedMode === 'dark' ? storedMode : 'system';
 
 const listeners = new Set<() => void>();
@@ -56,6 +65,8 @@ const changed = () => {
 };
 
 export const useBranding = () => useSyncExternalStore(subscribe, () => branding);
+/** Faux tant que la marque n'est pas connue : l'interface attend (cf. App), pour ne jamais montrer le nom par défaut. */
+export const useBrandingKnown = () => useSyncExternalStore(subscribe, () => known);
 export const useColorMode = () => useSyncExternalStore(subscribe, () => mode);
 
 /** Nom affiché en vigueur, hors composants React (messages, titres). */
@@ -66,7 +77,15 @@ export const logoSrc = (b: Branding) => (b.logoUrl ? apiBase + b.logoUrl : DEFAU
 
 export function setBranding(b: Branding) {
   branding = b;
+  known = true;
   store(BRANDING_KEY, b);
+  changed();
+}
+
+/** Marque inconnue après l'attente ou une erreur : on affiche le repli (remplacé dès que le serveur répond). */
+function giveUpWaiting() {
+  if (known) return;
+  known = true;
   changed();
 }
 
@@ -81,38 +100,49 @@ export const loadBranding = () =>
   fetch(`${apiBase}/branding`)
     .then((r) => (r.ok ? (r.json() as Promise<Branding>) : Promise.reject(new Error(`Erreur ${r.status}`))))
     .then(setBranding)
-    .catch(() => {});
+    .catch(giveUpWaiting);
 
 const systemDark = () => matchMedia('(prefers-color-scheme: dark)');
 
 /** Mode effectif : celui de l'utilisateur, ou celui du système. */
 const currentScheme = (): Scheme => (mode === 'system' ? (systemDark().matches ? 'dark' : 'light') : mode);
 
+/** Élément du <head> désigné par `selector`, créé s'il manque (index.html n'en contient pas : rien par défaut). */
+function headElement<K extends 'link' | 'meta' | 'style'>(tag: K, selector: string, attrs: Record<string, string>): HTMLElementTagNameMap[K] {
+  let el = document.head.querySelector<HTMLElementTagNameMap[K]>(selector);
+  if (!el) {
+    el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    document.head.append(el);
+  }
+  return el;
+}
+
 /** Thème, icône de l'onglet et couleur de la barre du navigateur. */
 function apply() {
   const scheme = currentScheme();
-  const vars = themeVars(branding.preset, branding.accent, scheme);
-  const root = document.documentElement;
-  let style = document.getElementById('theme');
-  if (!style) {
-    style = document.createElement('style');
-    style.id = 'theme';
-    document.head.append(style);
-  }
+  const preset = presetById(branding.presets, branding.preset);
+  // Sans préréglage connu (repli) : couleurs du système (styles.css)
+  const vars = preset ? themeVars(preset, branding.accent, scheme) : {};
+  const style = headElement('style', '#theme', { id: 'theme' });
   // :where() : spécificité nulle, la feuille d'impression (styles.css) garde la main
-  style.textContent = `:where(:root){${Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(';')};color-scheme:${scheme}}`;
-  root.dataset.scheme = scheme;
-  const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (icon) {
-    icon.href = logoSrc(branding);
-    icon.removeAttribute('type');
-  }
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', vars['--accent']);
+  style.textContent = `:where(:root){${[...Object.entries(vars).map(([k, v]) => `${k}:${v}`), `color-scheme:${scheme}`].join(';')}}`;
+  document.documentElement.dataset.scheme = scheme;
+  // Ni logo ni couleur par défaut tant que la marque n'est pas connue
+  if (!known) return;
+  headElement('link', 'link[rel="icon"]', { rel: 'icon' }).href = logoSrc(branding);
+  const themeColor = headElement('meta', 'meta[name="theme-color"]', { name: 'theme-color' });
+  if (vars['--accent']) themeColor.content = vars['--accent'];
+  else themeColor.remove();
 }
 
-/** Au démarrage, avant le premier affichage : dernière marque connue, puis celle du serveur ; suit le mode du système. */
+/**
+ * Au démarrage, avant le premier affichage : dernière marque connue, puis celle du serveur ; suit le mode du système.
+ * Sans marque en cache, l'interface attend la réponse du serveur, au plus BRANDING_WAIT_MS.
+ */
 export function startBranding() {
   apply();
   systemDark().addEventListener('change', () => mode === 'system' && apply());
+  if (!known) setTimeout(giveUpWaiting, BRANDING_WAIT_MS);
   void loadBranding();
 }

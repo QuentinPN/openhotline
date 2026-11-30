@@ -56,7 +56,11 @@ test('marque modifiée par un admin : lue sans être connecté et diffusée aux 
   assert.equal(put.statusCode, 200);
   const pub = await app.inject({ method: 'GET', url: '/branding' });
   assert.equal(pub.statusCode, 200);
-  assert.deepEqual(pub.json(), { name: 'Hotline Dupont', slug: 'hotline-dupont', preset: 'ocean', accent: '#aa3300', logoUrl: null });
+  const { presets, ...branding } = pub.json();
+  assert.deepEqual(branding, { name: 'Hotline Dupont', slug: 'hotline-dupont', preset: 'ocean', accent: '#aa3300', logoUrl: null });
+  // Palettes transmises avec la marque (le client n'en a pas de copie) ; la première est celle par défaut
+  assert.equal(presets[0].id, 'neutre');
+  assert.ok(presets.some((p: any) => p.id === 'ocean' && p.light.accent && p.dark.accent));
   assert.deepEqual(broadcasts, [{ type: 'branding', data: pub.json() }]);
 });
 

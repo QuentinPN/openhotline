@@ -1,7 +1,17 @@
+/* Repli si aucun thème n'est connu (serveur injoignable au premier lancement) : couleurs du système. Dans une couche,
+   donc toujours sous le thème posé par src/lib/branding.ts, quel que soit l'ordre des feuilles. */
+@layer repli {
+  :root {
+    --bg: Canvas; --surface: Canvas; --surface-2: color-mix(in srgb, CanvasText 6%, Canvas);
+    --border: color-mix(in srgb, CanvasText 20%, Canvas); --text: CanvasText; --muted: color-mix(in srgb, CanvasText 70%, Canvas);
+    --accent: LinkText; --accent-soft: color-mix(in srgb, LinkText 12%, Canvas); --accent-hover: LinkText; --on-accent: Canvas;
+  }
+}
+
 :root {
   /* Couleurs du thème (--bg, --surface, --surface-2, --border, --text, --muted, --accent, --accent-soft, --accent-hover,
-     --on-accent) : posées par src/lib/branding.ts selon le préréglage choisi (src/lib/theme.ts) et le mode clair/sombre.
-     Ci-dessous : couleurs d'état, indépendantes du thème ; data-scheme est posé avec le thème. */
+     --on-accent) : posées par src/lib/branding.ts selon le préréglage choisi (reçu du serveur, cf. src/lib/theme.ts) et
+     le mode clair/sombre. Ci-dessous : couleurs d'état, indépendantes du thème ; data-scheme est posé avec le thème. */
   --success: #16865a;
   --danger: #c8372d;
   --danger-soft: #fbe9e7;

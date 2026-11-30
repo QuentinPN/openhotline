@@ -1,9 +1,10 @@
 import { Check, ImageUp, RotateCcw } from 'lucide-react';
 import { useRef, useState, type CSSProperties } from 'react';
 import { api, apiUpload } from '../lib/api';
-import { DEFAULT_BRANDING, logoSrc, setBranding, useBranding, type Branding } from '../lib/branding';
+import { logoSrc, setBranding, useBranding, type Branding } from '../lib/branding';
+import { APP_NAME } from '../lib/brand';
 import { HEX_COLOR } from '../lib/color';
-import { PRESETS, presetById, themeVars, type Scheme } from '../lib/theme';
+import { presetById, themeVars, type Preset, type Scheme } from '../lib/theme';
 
 /** Types proposés dans le sélecteur de fichier ; le serveur vérifie le contenu et la taille. */
 const LOGO_TYPES = 'image/png,image/jpeg,image/webp,image/svg+xml';
@@ -13,13 +14,13 @@ const draftOf = ({ name, preset, accent }: Branding): Draft => ({ name, preset, 
 const sameDraft = (a: Draft, b: Draft) => a.name.trim() === b.name.trim() && a.preset === b.preset && a.accent === b.accent;
 
 /** Aperçu du thème dans un mode : vrais composants de l'appli, variables du thème posées localement. */
-function ThemePreview({ draft, logo, scheme }: { draft: Draft; logo: string; scheme: Scheme }) {
-  const style = { ...themeVars(draft.preset, draft.accent, scheme), colorScheme: scheme } as CSSProperties;
+function ThemePreview({ draft, preset, logo, scheme }: { draft: Draft; preset: Preset; logo: string; scheme: Scheme }) {
+  const style = { ...themeVars(preset, draft.accent, scheme), colorScheme: scheme } as CSSProperties;
   return (
     <div className="theme-preview" style={style} aria-hidden="true">
       <div className="theme-preview-bar">
         <img src={logo} alt="" width={22} height={22} className="brand-logo" />
-        <strong>{draft.name.trim() || DEFAULT_BRANDING.name}</strong>
+        <strong>{draft.name.trim() || APP_NAME}</strong>
         <span className="muted small">{scheme === 'light' ? 'Clair' : 'Sombre'}</span>
       </div>
       <div className="theme-preview-body">
@@ -40,8 +41,16 @@ function ThemePreview({ draft, logo, scheme }: { draft: Draft; logo: string; sch
 /** Réglages > Apparence (administrateurs) : nom affiché, thème, accent libre et logo, pour tous les agents. */
 export function AppearanceSettings() {
   const branding = useBranding();
+  // Préréglages reçus du serveur avec la marque : absents seulement si elle n'a encore jamais pu être lue
+  if (!branding.presets.length) return <p className="muted small">Apparence indisponible : serveur injoignable, réessayez plus tard.</p>;
+  return <AppearanceForm branding={branding} />;
+}
+
+function AppearanceForm({ branding }: { branding: Branding }) {
+  const presetOf = (id: string) => presetById(branding.presets, id)!;
+  const defaults: Draft = { name: APP_NAME, preset: branding.presets[0].id, accent: null };
   const [draft, setDraft] = useState<Draft>(() => draftOf(branding));
-  const [hex, setHex] = useState(branding.accent ?? presetById(branding.preset).light.accent);
+  const [hex, setHex] = useState(branding.accent ?? presetOf(branding.preset).light.accent);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -80,7 +89,7 @@ export function AppearanceSettings() {
   const uploadLogo = (file: File | undefined) => file && void run(() => apiUpload<Branding>('/branding/logo', file), 'Logo enregistré');
 
   // Accent réellement appliqué : l'accent choisi, ajusté si besoin pour rester lisible dans chaque mode
-  const applied = (scheme: Scheme) => themeVars(draft.preset, draft.accent, scheme)['--accent'];
+  const applied = (scheme: Scheme) => themeVars(presetOf(draft.preset), draft.accent, scheme)['--accent'];
   const adjusted = draft.accent !== null && (applied('light') !== draft.accent || applied('dark') !== draft.accent);
   const nameError = draft.name.trim() ? '' : 'Le nom affiché ne peut pas être vide';
 
@@ -99,7 +108,7 @@ export function AppearanceSettings() {
       <fieldset className="stack-sm">
         <legend>Thème</legend>
         <div className="preset-grid" role="radiogroup" aria-label="Thème">
-          {PRESETS.map((p) => (
+          {branding.presets.map((p) => (
             <button
               key={p.id}
               type="button"
@@ -122,7 +131,7 @@ export function AppearanceSettings() {
           <input
             type="checkbox"
             checked={draft.accent !== null}
-            onChange={(e) => update({ accent: e.target.checked && HEX_COLOR.test(hex) ? hex.toLowerCase() : e.target.checked ? presetById(draft.preset).light.accent : null })}
+            onChange={(e) => update({ accent: e.target.checked && HEX_COLOR.test(hex) ? hex.toLowerCase() : e.target.checked ? presetOf(draft.preset).light.accent : null })}
           />
           Couleur d'accent personnalisée
         </label>
@@ -165,8 +174,8 @@ export function AppearanceSettings() {
       <div className="stack-sm">
         <strong className="small">Aperçu</strong>
         <div className="preview-pair">
-          <ThemePreview draft={draft} logo={logoSrc(branding)} scheme="light" />
-          <ThemePreview draft={draft} logo={logoSrc(branding)} scheme="dark" />
+          <ThemePreview draft={draft} preset={presetOf(draft.preset)} logo={logoSrc(branding)} scheme="light" />
+          <ThemePreview draft={draft} preset={presetOf(draft.preset)} logo={logoSrc(branding)} scheme="dark" />
         </div>
       </div>
 
@@ -177,8 +186,8 @@ export function AppearanceSettings() {
         <button
           type="button"
           className="btn ghost"
-          disabled={busy || sameDraft(draft, draftOf(DEFAULT_BRANDING))}
-          onClick={() => update(draftOf(DEFAULT_BRANDING))}
+          disabled={busy || sameDraft(draft, defaults)}
+          onClick={() => update(defaults)}
         >
           <RotateCcw size={16} /> Valeurs par défaut
         </button>
