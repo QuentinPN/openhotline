@@ -38,5 +38,14 @@ test('l’admin change nom, thème et logo : l’écran de connexion d’un autr
   await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
   const accent = await visitor.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
   expect(accent).toBe(FORET_ACCENT);
+
+  // Manifeste PWA servi à la racine par le proxy : URL résolues contre la sienne, logo joignable (chemin public de l'API)
+  const manifestUrl = `${BASE_URL}/manifest.webmanifest`;
+  const manifest = await (await visitor.request.get(manifestUrl)).json();
+  expect(manifest.name).toBe(NAME);
+  expect(new URL(manifest.start_url, manifestUrl).href).toBe(`${BASE_URL}/`);
+  const icon = await visitor.request.get(new URL(manifest.icons[0].src, manifestUrl).href);
+  expect(icon.status()).toBe(200);
+  expect(icon.headers()['content-type']).toBe('image/svg+xml');
   await visitorContext.close();
 });

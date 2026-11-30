@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyError, FastifyInstance } from 'fastify';
-import { LOGO_MAX_BYTES, getBranding, publicBranding, saveBranding, sniffImage, validateBranding, webManifest } from '../branding.js';
+import { LOGO_MAX_BYTES, apiPrefix, getBranding, publicBranding, saveBranding, sniffImage, validateBranding, webManifest } from '../branding.js';
 import { config } from '../config.js';
 import { acceptRawBody, replaceFile } from '../files.js';
 import { realtime } from '../realtime.js';
@@ -84,8 +84,11 @@ export async function brandingRoutes(app: FastifyInstance) {
     return broadcast();
   });
 
-  /** Manifeste PWA servi à la racine du site par le proxy (nom, icône et couleurs de l'appli installée). */
-  app.get('/manifest.webmanifest', async (_req, reply) =>
-    reply.type('application/manifest+json').header('Cache-Control', 'no-cache').send(webManifest(await getBranding())),
+  /** Manifeste PWA servi à la racine du site par le proxy, qui indique le chemin public de l'API (X-Forwarded-Prefix). */
+  app.get('/manifest.webmanifest', async (req, reply) =>
+    reply
+      .type('application/manifest+json')
+      .header('Cache-Control', 'no-cache')
+      .send(webManifest(await getBranding(), apiPrefix(req.headers['x-forwarded-prefix']))),
   );
 }

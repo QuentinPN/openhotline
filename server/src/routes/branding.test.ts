@@ -131,19 +131,38 @@ test('nouveau logo : nouvelle URL (cache du navigateur invalidé) ; logo par dé
   assert.equal(broadcasts.at(-1)?.data.logoUrl, null);
 });
 
-test('manifeste PWA : nom, couleur et icône de la marque en vigueur, sans connexion', async () => {
+test('manifeste PWA : nom, couleur et icône de la marque en vigueur, sans connexion ; URL relatives au manifeste', async () => {
   const app = await build();
   const before = await app.inject({ method: 'GET', url: '/manifest.webmanifest' });
   assert.equal(before.statusCode, 200);
   assert.match(String(before.headers['content-type']), /^application\/manifest\+json/);
-  assert.equal(before.json().name, 'OpenHotline');
-  assert.deepEqual(before.json().icons, [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }]);
+  const m0 = before.json();
+  assert.equal(m0.name, 'OpenHotline');
+  // Résolues par le navigateur contre l'URL du manifeste (racine du site, éventuellement sous un chemin)
+  const site = 'https://hotline.example/sous-chemin/';
+  const manifestUrl = new URL('manifest.webmanifest', site);
+  assert.equal(new URL(m0.start_url, manifestUrl).href, site);
+  assert.equal(new URL(m0.scope, manifestUrl).href, site);
+  assert.equal(new URL(m0.icons[0].src, manifestUrl).href, `${site}icon.svg`);
 
   await app.inject({ method: 'PUT', url: '/branding', headers: { 'x-role': 'admin' }, payload: { name: 'Support Dupont', preset: 'foret', accent: null } });
-  const { logoUrl } = (await upload(app, PNG_1x1, 'image/png')).json();
+  await upload(app, PNG_1x1, 'image/png');
   const m = (await app.inject({ method: 'GET', url: '/manifest.webmanifest' })).json();
   assert.equal(m.name, 'Support Dupont');
   assert.equal(m.theme_color, '#2f6b35'); // accent clair du préréglage Forêt
-  // Icône servie par l'API, publiée sous /api par le proxy (Caddy, nginx)
-  assert.deepEqual(m.icons, [{ src: `/api${logoUrl}`, sizes: '1x1', type: 'image/png' }]);
+  assert.equal(m.icons[0].type, 'image/png');
+  assert.equal(m.icons[0].sizes, '1x1');
+});
+
+test('manifeste PWA : logo publié sous le chemin public de l’API indiqué par le proxy (X-Forwarded-Prefix)', async () => {
+  const app = await build();
+  const { logoUrl } = (await upload(app, PNG_1x1, 'image/png')).json();
+  const iconFor = async (headers: Record<string, string>) =>
+    (await app.inject({ method: 'GET', url: '/manifest.webmanifest', headers })).json().icons[0].src;
+
+  assert.equal(await iconFor({ 'x-forwarded-prefix': '/api' }), `/api${logoUrl}`);
+  assert.equal(await iconFor({ 'x-forwarded-prefix': '/hotline/api/' }), `/hotline/api${logoUrl}`);
+  // Sans proxy, l'API est à la racine ; une valeur qui sortirait du site est ignorée
+  assert.equal(await iconFor({}), logoUrl);
+  assert.equal(await iconFor({ 'x-forwarded-prefix': '//autre.example' }), logoUrl);
 });

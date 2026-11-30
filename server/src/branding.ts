@@ -18,10 +18,8 @@ export type PresetId = keyof typeof PRESETS;
 export const NAME_MAX_LENGTH = 40;
 /** Logo : 512 Ko au plus (un logo n'a pas besoin de plus, et il est servi sans authentification). */
 export const LOGO_MAX_BYTES = 512 * 1024;
-/** Chemin public de l'API derrière le proxy (deploy/Caddyfile, deploy/debian/nginx-openhotline.conf) : icône du manifeste. */
-const API_PREFIX = '/api';
-/** Logo par défaut, servi par l'appli web (client/public/icon.svg). */
-const DEFAULT_ICON = { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' };
+/** Logo par défaut, servi par l'appli web (client/public/icon.svg) : relatif au manifeste, publié à la racine du site. */
+const DEFAULT_ICON = { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' };
 
 export type LogoType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/svg+xml';
 /** `v` : empreinte du fichier, mise dans l'URL (cache du navigateur invalidé à chaque nouveau logo). */
@@ -93,17 +91,33 @@ export function publicBranding(b: Branding) {
   return { name: b.name, slug: fileSlug(b.name), preset: b.preset, accent: b.accent, logoUrl: b.logo ? logoUrl(b.logo) : null };
 }
 
-/** Manifeste PWA (nom et icône de l'appli installée, couleurs de la barre et de l'écran de lancement). */
-export function webManifest(b: Branding) {
+/** Segment d'URL sûr (pas de « // », ni de schéma, ni de caractère spécial). */
+const PATH_PREFIX = /^(\/[\w.~-]+)*$/;
+
+/**
+ * Chemin public de l'API d'après l'en-tête X-Forwarded-Prefix posé par le proxy sur le manifeste (« /api » pour
+ * deploy/Caddyfile et deploy/debian/nginx-openhotline.conf). Absent ou invalide : API servie à la racine (accès direct).
+ */
+export function apiPrefix(header: unknown): string {
+  const v = typeof header === 'string' ? header.trim().replace(/\/+$/, '') : '';
+  return PATH_PREFIX.test(v) ? v : '';
+}
+
+/**
+ * Manifeste PWA, publié à la racine du site (nom et icône de l'appli installée, couleurs de la barre et de l'écran de
+ * lancement). URL relatives au manifeste, sauf le logo, servi par l'API sous `prefix` (cf. apiPrefix).
+ */
+export function webManifest(b: Branding, prefix: string) {
   const preset = PRESETS[b.preset];
   return {
     name: b.name,
     short_name: b.name.length <= 12 ? b.name : b.name.slice(0, 12).trim(),
-    start_url: '/',
+    start_url: './',
+    scope: './',
     display: 'standalone',
     background_color: preset.bg,
     theme_color: b.accent ?? preset.accent,
-    icons: [b.logo ? { src: API_PREFIX + logoUrl(b.logo), sizes: b.logo.sizes, type: b.logo.type } : DEFAULT_ICON],
+    icons: [b.logo ? { src: prefix + logoUrl(b.logo), sizes: b.logo.sizes, type: b.logo.type } : DEFAULT_ICON],
   };
 }
 
