@@ -1,0 +1,58 @@
+# Banc de test de bout en bout : surcharge de ../docker-compose.yml, lancée par e2e/stack.ts.
+# Pile isolée (projet « openhotline-e2e », volumes propres, réseau fixe) : seul Caddy est publié,
+# sur 127.0.0.1. La « ligne OVH » est simulée par SIPp, dont l'adresse IP sert d'OVH_SIP_DOMAIN :
+# Asterisk l'identifie comme l'endpoint ovh (identify_by=ip) et ses appels entrent dans [from-ovh],
+# sans rien changer à la configuration de production.
+services:
+  db:
+    restart: "no"
+
+  api:
+    restart: "no"
+    ports: !reset []
+    # Prête quand la base répond ET que l'AMI est connectée (sinon les appels ne sont pas suivis)
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health | grep -q '\"ami\":true'"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  asterisk:
+    restart: "no"
+    # Rien de publié : SIPp est sur le réseau Docker, le WebSocket SIP passe par Caddy.
+    # Média WebRTC : Asterisk joint lui-même les candidats ICE du navigateur (sortie NAT de Docker).
+    ports: !reset []
+    healthcheck:
+      test: ["CMD", "asterisk", "-rx", "core waitfullybooted"]
+      interval: 2s
+      timeout: 10s
+      retries: 60
+
+  web:
+    restart: "no"
+    ports: !reset []
+
+  # Même Caddyfile qu'en production, en HTTP simple (DOMAIN=:80) : http://localhost est un contexte sûr pour le micro
+  caddy:
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:${E2E_WEB_PORT}:80"
+    depends_on:
+      api: { condition: service_healthy }
+      asterisk: { condition: service_healthy }
+      web: { condition: service_started }
+
+  # Appelants simulés : les scénarios sont lancés par `docker compose exec` (cf. e2e/lib/sipp.ts)
+  sipp:
+    image: sipp/sipp:3.8.0
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    networks:
+      default:
+        ipv4_address: ${E2E_SIPP_IP}
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${E2E_SUBNET}
