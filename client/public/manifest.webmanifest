@@ -1,9 +1,0 @@
-{
-  "name": "OpenHotline - Hotline",
-  "short_name": "OpenHotline",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#f6f7f8",
-  "theme_color": "#0f6e6e",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
-}

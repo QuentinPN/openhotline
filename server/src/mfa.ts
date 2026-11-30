@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { verifySync } from 'otplib';
+import { brandName } from './branding.js';
 import { config } from './config.js';
 import { pool } from './db.js';
 
@@ -87,3 +88,5 @@ export function takeChallenge(id: unknown, agentId: number | null): string | nul
 setInterval(purgeChallenges, CHALLENGE_TTL_MS).unref();
 
 export const webauthn = config.webauthn;
+/** Nom présenté par l'application d'authentification et le gestionnaire de passkeys : WEBAUTHN_RP_NAME, sinon le nom affiché. */
+export const rpName = async () => webauthn.rpName || (await brandName());

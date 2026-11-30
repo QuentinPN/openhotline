@@ -1,5 +1,4 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { APP_NAME } from './brand.js';
 import { PASSWORD_ERROR, validPassword } from './password.js';
 
 const env = (name: string, fallback?: string): string => {
@@ -80,7 +79,8 @@ export const config = {
       ...(env('WEBAUTHN_ORIGIN', '') || corsOrigin).split(',').map((o) => o.trim()),
       ...(androidPackage ? androidCertSha256.map(androidOrigin) : []),
     ],
-    rpName: env('WEBAUTHN_RP_NAME', APP_NAME),
+    // Vide : nom affiché en vigueur (cf. mfa.ts, rpName)
+    rpName: env('WEBAUTHN_RP_NAME', ''),
   },
   android: { package: androidPackage, certSha256: androidCertSha256 },
   internalToken: secret('INTERNAL_TOKEN', 'dev-internal-token'),
@@ -105,6 +105,8 @@ export const config = {
   // Partagés avec Asterisk : messages vocaux (écrits par Asterisk) et annonces (écrites par l'API)
   voicemailDir: env('VOICEMAIL_DIR', './data/voicemail'),
   greetingsDir: env('GREETINGS_DIR', './data/greetings'),
+  // Logo choisi dans Réglages > Apparence : à côté des annonces par défaut (déjà persistant et sauvegardé)
+  brandingDir: env('BRANDING_DIR', env('GREETINGS_DIR', './data/greetings')),
   // Journaux techniques en fichiers (cf. log.ts) et niveau au démarrage (ensuite : Réglages)
   logDir: env('LOG_DIR', './data/logs'),
   logLevel: env('LOG_LEVEL', 'info'),
@@ -115,6 +117,7 @@ export const config = {
     port: Number(env('SMTP_PORT', '587')),
     user: env('SMTP_USER', ''),
     password: env('SMTP_PASSWORD', ''),
-    from: env('SMTP_FROM', `${APP_NAME} <hotline@localhost>`),
+    // Vide : expéditeur « <nom affiché> <hotline@localhost> » (cf. mailer.ts)
+    from: env('SMTP_FROM', ''),
   },
 };
