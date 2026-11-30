@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import bcrypt from 'bcryptjs';
 import Fastify from 'fastify';
 
 process.env.LOG_DIR = mkdtempSync(join(tmpdir(), 'openhotline-test-'));
@@ -66,4 +67,22 @@ test('création avec l identifiant d un agent actif : 409 déjà utilisé', asyn
   const r = await app.inject({ method: 'POST', url: '/agents', payload: newAgent });
   assert.equal(r.statusCode, 409);
   assert.equal(r.json().error, 'Identifiant déjà utilisé');
+});
+
+test('mot de passe : le sien exige l ancien, celui d un autre agent (admin) non', async () => {
+  const hash = await bcrypt.hash('ancien-mdp-1', 4);
+  const calls: { sql: string; params?: any[] }[] = [];
+  const app = await build(async (sql, params) => {
+    calls.push({ sql, params });
+    return { rows: sql.includes('password_hash FROM') ? [{ password_hash: hash }] : [], rowCount: 1 };
+  });
+  const put = (id: number, payload: object) => app.inject({ method: 'PUT', url: `/agents/${id}/password`, payload });
+  const updates = () => calls.filter((c) => c.sql.startsWith('UPDATE agents')).length;
+  assert.equal((await put(1, { password: 'nouveau-mdp-1' })).statusCode, 401);
+  assert.equal((await put(1, { password: 'nouveau-mdp-1', currentPassword: 'faux' })).statusCode, 401);
+  assert.equal(updates(), 0);
+  assert.equal((await put(1, { password: 'nouveau-mdp-1', currentPassword: 'ancien-mdp-1' })).statusCode, 200);
+  assert.equal(updates(), 1);
+  assert.equal((await put(2, { password: 'nouveau-mdp-2' })).statusCode, 200);
+  assert.equal(updates(), 2);
 });

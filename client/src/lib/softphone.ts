@@ -3,6 +3,7 @@ import {
   Inviter,
   Registerer,
   RegistererState,
+  RequestPendingError,
   Session,
   SessionState,
   UserAgent,
@@ -12,7 +13,7 @@ import type { SipConfig } from './api';
 import { createBackoff } from './backoff';
 import { toDialable } from './format';
 import { logger } from './logger';
-import { callErrorMessage } from './sipErrors';
+import { callErrorMessage, sipStatusMessage } from './sipErrors';
 
 /** Journaux de SIP.js renvoyés vers le journal de l'appli (trace = messages SIP complets). */
 const sipLog = (level: string, category: string, _label: string | undefined, content: string) => {
@@ -20,6 +21,8 @@ const sipLog = (level: string, category: string, _label: string | undefined, con
   else if (level === 'warn') logger.warn(`SIP ${category} : ${content}`);
   else logger.trace(`SIP ${category} : ${content}`);
 };
+
+const REGISTER_ERROR = 'Inscription à la ligne refusée';
 
 export type PhoneCall = {
   state: 'incoming' | 'calling' | 'active';
@@ -29,6 +32,8 @@ export type PhoneCall = {
   answeredAt: number | null;
   muted: boolean;
   held: boolean;
+  /** Appel sortant : le correspondant sonne (180/183 reçu) */
+  ringing?: boolean;
 };
 
 export type PhoneState = { registered: boolean; call: PhoneCall | null; error: string | null };
@@ -49,6 +54,16 @@ export class Softphone {
   // Attente/transfert en cours : évite les doubles REFER / re-INVITE simultanés
   private controlBusy = false;
 
+  // Retour du réseau : on n’attend pas la fin du délai de reconnexion
+  private onOnline = () => {
+    if (this.stopped || this.ua.isConnected()) return;
+    logger.info('Réseau rétabli, reconnexion immédiate');
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.backoff.reset();
+    this.scheduleReconnect(0);
+  };
+
   constructor(private cfg: SipConfig, private onChange: (s: PhoneState) => void) {
     this.audio.autoplay = true;
     this.ua = new UserAgent({
@@ -67,10 +82,7 @@ export class Softphone {
         onConnect: () => {
           logger.info('Connecté au serveur téléphonique', { wsUrl: cfg.wsUrl });
           this.backoff.reset();
-          // Après une reconnexion le Registerer peut déjà être « Registered » et ne rien réémettre : on se fie à l'acceptation du REGISTER
-          void this.registerer
-            .register({ requestDelegate: { onAccept: () => this.set({ registered: true }) } })
-            .catch((e) => logger.error('Inscription à la ligne refusée', { error: String(e) }));
+          this.register();
         },
         onDisconnect: (error) => {
           logger.warn('Déconnecté du serveur téléphonique, reconnexion…', { error: error ? String(error) : undefined });
@@ -83,7 +95,10 @@ export class Softphone {
     this.registerer.stateChange.addListener((s) => {
       logger.info(`Ligne : ${s === RegistererState.Registered ? 'connectée (prête à sonner)' : s}`, { agent: cfg.username });
       this.set({ registered: s === RegistererState.Registered });
+      // Inscription perdue (rafraîchissement raté) alors que le WebSocket reste connecté : on réessaie
+      if (s === RegistererState.Unregistered && !this.stopped) this.scheduleReconnect();
     });
+    window.addEventListener('online', this.onOnline);
   }
 
   async start() {
@@ -96,17 +111,48 @@ export class Softphone {
     }
   }
 
-  /** Nouvelle tentative de connexion avec délai croissant, jusqu'au succès (ou à l'arrêt). */
-  private scheduleReconnect() {
+  /** Inscription (REGISTER) ; en cas de refus ou d'échec, erreur affichée et nouvelle tentative. */
+  private register() {
+    // Après une reconnexion le Registerer peut déjà être « Registered » et ne rien réémettre : on se fie à l'acceptation du REGISTER
+    const fail = () => {
+      this.set({ error: REGISTER_ERROR });
+      this.scheduleReconnect();
+    };
+    void this.registerer
+      .register({
+        requestDelegate: {
+          onAccept: () => {
+            this.backoff.reset();
+            this.set({ registered: true });
+          },
+          onReject: (res) => {
+            logger.error(REGISTER_ERROR, { code: res.message.statusCode, reason: res.message.reasonPhrase });
+            fail();
+          },
+        },
+      })
+      .catch((e) => {
+        // Un REGISTER est déjà en cours (rafraîchissement interne) : son issue décidera, pas d'erreur à afficher
+        if (e instanceof RequestPendingError) return;
+        logger.error(REGISTER_ERROR, { error: String(e) });
+        fail();
+      });
+  }
+
+  /** Nouvelle tentative (reconnexion ou inscription) avec délai croissant, jusqu'au succès (ou à l'arrêt). */
+  private scheduleReconnect(delay = this.backoff.next()) {
     if (this.stopped || this.retryTimer) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
-      if (!this.stopped) this.ua.reconnect().catch(() => this.scheduleReconnect());
-    }, this.backoff.next());
+      if (this.stopped) return;
+      if (this.ua.isConnected()) this.register();
+      else this.ua.reconnect().catch(() => this.scheduleReconnect());
+    }, delay);
   }
 
   async stop() {
     this.stopped = true;
+    window.removeEventListener('online', this.onOnline);
     clearTimeout(this.retryTimer);
     this.hangup(); // ne pas laisser un correspondant en attente (déconnexion, démontage)
     await this.registerer.unregister().catch(() => {});
@@ -127,11 +173,26 @@ export class Softphone {
     });
     logger.info('Appel sortant', { number: target });
     this.track(inviter, { state: 'calling', direction: 'out', number: input, displayName: '' });
-    await inviter.invite().catch((e) => {
-      logger.error('Appel sortant impossible', { number: target, error: String(e) });
-      this.set({ error: callErrorMessage(e) });
-      this.end();
-    });
+    await inviter
+      .invite({
+        requestDelegate: {
+          onProgress: () => this.setCall({ ringing: true }),
+          onReject: (res) => {
+            const code = res.message.statusCode ?? 0;
+            // 487 : réponse au CANCEL de l'agent lui-même (raccroché avant la réponse), pas une erreur
+            if (code !== 487) {
+              logger.warn('Appel sortant refusé', { number: target, code, reason: res.message.reasonPhrase });
+              this.set({ error: sipStatusMessage(code) });
+            }
+            this.end(inviter);
+          },
+        },
+      })
+      .catch((e) => {
+        logger.error('Appel sortant impossible', { number: target, error: String(e) });
+        this.set({ error: callErrorMessage(e) });
+        this.end(inviter);
+      });
   }
 
   async answer() {
@@ -217,10 +278,23 @@ export class Softphone {
     this.controlBusy = false;
     this.state = { ...this.state, error: null };
     this.set({ call: { ...call, answeredAt: null, muted: false, held: false } });
+    // Surveillance du média : transport coupé et BYE perdu, l'appel resterait « actif » et bloquerait la ligne
+    let stopWatch = () => {};
     session.stateChange.addListener((s) => {
       logger.debug(`Appel : ${s}`);
       if (s === SessionState.Established) {
         logger.info('En communication');
+        const pc = this.sdh?.peerConnection;
+        if (pc) {
+          const onIce = () => {
+            if (pc.iceConnectionState !== 'failed' || this.session !== session) return;
+            logger.warn('Média perdu (ICE en échec) : appel terminé');
+            this.hangup();
+            this.end();
+          };
+          pc.addEventListener('iceconnectionstatechange', onIce);
+          stopWatch = () => pc.removeEventListener('iceconnectionstatechange', onIce);
+        }
         const remote = this.sdh?.remoteMediaStream;
         if (remote) {
           this.audio.srcObject = remote;
@@ -229,12 +303,15 @@ export class Softphone {
         this.setCall({ state: 'active', answeredAt: Date.now() });
       } else if (s === SessionState.Terminated) {
         logger.info('Appel terminé');
-        this.end();
+        stopWatch();
+        this.end(session);
       }
     });
   }
 
-  private end() {
+  // `from` : session d'origine ; ignoré si un autre appel l'a remplacée entre-temps
+  private end(from?: Session) {
+    if (from && this.session !== from) return;
     this.session = null;
     this.controlBusy = false;
     this.audio.srcObject = null;

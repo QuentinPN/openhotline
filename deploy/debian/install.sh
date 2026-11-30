@@ -47,6 +47,10 @@ if [ ! -f "$ENV_FILE" ]; then
   ask DOMAIN           "Nom de domaine de l'appli (ou IP du serveur pour un test)" "$(hostname -f)"
   ask PUBLIC_IP        "IP publique du serveur" "$(curl -fsS4 --max-time 5 https://api.ipify.org || true)"
   ask ADMIN_PASSWORD   "Mot de passe du compte admin de l'appli" "$(openssl rand -base64 12)"
+  while [ "${#ADMIN_PASSWORD}" -lt 8 ]; do # l'API refuse de démarrer en production sous 8 caractères
+    warn "Mot de passe admin trop court (8 caractères minimum)."
+    ask ADMIN_PASSWORD "Mot de passe du compte admin de l'appli" "$(openssl rand -base64 12)"
+  done
   ask LETSENCRYPT_EMAIL "E-mail pour le certificat HTTPS (alertes d'expiration, facultatif)"
 
   install -d -m 750 "$CONF_DIR"

@@ -40,8 +40,8 @@ declare module 'fastify' {
   }
 }
 
-// trustProxy : l'API est derrière nginx/Caddy, req.ip = adresse réelle du client (anti-devinette de mot de passe)
-const app = Fastify({ loggerInstance: logger, trustProxy: true, disableRequestLogging: true });
+// trustProxy : seuls les proxys locaux (nginx/Caddy) sont crus ; un client direct ne peut pas choisir son adresse (anti-devinette)
+const app = Fastify({ loggerInstance: logger, trustProxy: config.trustProxy, disableRequestLogging: true });
 
 // Requêtes HTTP : niveau debug (erreurs serveur en error), avec l'agent concerné
 app.addHook('onResponse', async (req, reply) => {
@@ -72,6 +72,9 @@ app.decorate('adminOnly', async (req: FastifyRequest, reply: FastifyReply) => {
   if (!req.user?.isAdmin) return reply.code(403).send({ error: 'Réservé aux administrateurs' });
 });
 
+// Rejet de promesse non géré : journalisé au lieu de faire planter le processus
+process.on('unhandledRejection', (err) => app.log.error({ mod: 'process', error: String((err as Error)?.stack ?? err) }, 'Promesse rejetée non gérée'));
+
 // Temps réel : événements d'appels, présence, contacts
 app.get<{ Querystring: { token?: string } }>('/ws', { websocket: true }, async (socket, req) => {
   try {
@@ -87,7 +90,10 @@ app.get<{ Querystring: { token?: string } }>('/ws', { websocket: true }, async (
   }
 });
 
-app.get('/health', async () => ({ ok: true, ami: ami.connected, line: line.state.ok }));
+app.get('/health', async (_req, reply) => {
+  const db = await pool.query('SELECT 1').then(() => true, () => false);
+  return reply.code(db ? 200 : 503).send({ ok: db, db, ami: ami.connected, line: line.state.ok });
+});
 
 /** État de la ligne OVH (bandeau d'alerte dans l'appli). */
 app.get('/line', { preHandler: app.auth }, async () => line.state);
@@ -103,7 +109,23 @@ await app.register(reportRoutes);
 await app.register(importRoutes);
 await app.register(logRoutes);
 
-await migrate();
+// Base injoignable au démarrage (PostgreSQL qui démarre ou redémarre) : nouvelles tentatives, attente croissante bornée à 30 s,
+// puis abandon (~4 min) pour que systemd / Docker voient l'échec (schema.sql cassé = erreur permanente)
+const MIGRATE_MAX_ATTEMPTS = 10;
+for (let attempt = 1; ; attempt++) {
+  try {
+    await migrate();
+    break;
+  } catch (err) {
+    if (attempt >= MIGRATE_MAX_ATTEMPTS) {
+      app.log.error({ mod: 'db', error: String(err), attempt }, 'Migration impossible, arrêt du serveur');
+      process.exit(1);
+    }
+    const waitMs = Math.min(1000 * 2 ** (attempt - 1), 30_000);
+    app.log.error({ mod: 'db', error: String(err), attempt }, `Base de données injoignable, nouvelle tentative dans ${waitMs / 1000} s`);
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+}
 setLogLevel((await getSettings()).logLevel);
 await realtime.loadPresence();
 realtime.startHeartbeat();

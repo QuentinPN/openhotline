@@ -53,7 +53,7 @@ export function CompanySelect({
   );
 }
 
-function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partial<Company>; companies: Company[]; onClose: () => void; onSaved: () => void }) {
+function CompanyForm({ initial, companies, isAdmin, onClose, onSaved }: { initial: Partial<Company>; companies: Company[]; isAdmin: boolean; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({
     name: initial.name ?? '',
     parent_id: initial.parent_id ?? null,
@@ -95,10 +95,10 @@ function CompanyForm({ initial, companies, onClose, onSaved }: { initial: Partia
         values={form.phones}
         onChange={(phones) => setForm({ ...form, phones })}
       />
-      {!form.parent_id && (
+      {!form.parent_id && (isAdmin || form.report_emails) && (
         <label>
-          Destinataires du rapport mensuel <span className="muted small">(e-mails, un par ligne)</span>
-          <textarea rows={2} value={form.report_emails} onChange={(e) => setForm({ ...form, report_emails: e.target.value })} placeholder="direction@societe-mere.fr" />
+          Destinataires du rapport mensuel <span className="muted small">({isAdmin ? 'e-mails, un par ligne' : 'modifiable par un administrateur'})</span>
+          <textarea rows={2} value={form.report_emails} readOnly={!isAdmin} onChange={(e) => setForm({ ...form, report_emails: e.target.value })} placeholder="direction@societe-mere.fr" />
         </label>
       )}
       <label className="check">
@@ -167,7 +167,7 @@ export function Companies({ version, isAdmin, onShowContacts }: { version: numbe
           <button className="btn ghost small-btn" onClick={() => setDraft({ parent_id: c.id })}><Plus size={14} /> Filiale</button>
         )}
         <button className="icon-btn" title="Modifier" onClick={() => setDraft(c)}><Pencil size={18} /></button>
-        <button className="icon-btn" title="Supprimer" onClick={() => remove(c)}><Trash2 size={18} /></button>
+        {isAdmin && <button className="icon-btn" title="Supprimer" onClick={() => remove(c)}><Trash2 size={18} /></button>}
       </div>
     </li>
   );
@@ -197,6 +197,7 @@ export function Companies({ version, isAdmin, onShowContacts }: { version: numbe
         <CompanyForm
           initial={draft}
           companies={companies}
+          isAdmin={isAdmin}
           onClose={() => setDraft(null)}
           onSaved={() => {
             setDraft(null);

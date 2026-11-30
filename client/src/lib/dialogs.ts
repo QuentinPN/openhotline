@@ -66,6 +66,10 @@ export const askPassword = (options: PasswordOptions) =>
 export const askText = (options: TextOptions) =>
   new Promise<string | null>((resolve) => open({ kind: 'text', id: nextDialogId++, ...options, resolve }));
 
+/** Demande le mot de passe actuel pour confirmer une action sensible ; renvoie null si l'utilisateur annule. */
+export const askCurrentPassword = (options: { title: string; message?: string; confirmLabel?: string }) =>
+  askText({ message: 'Saisissez votre mot de passe pour confirmer.', ...options, label: 'Mot de passe', type: 'password' });
+
 let nextId = 1;
 const TOAST_MS = 6000;
 

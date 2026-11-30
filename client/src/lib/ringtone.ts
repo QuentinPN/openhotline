@@ -18,11 +18,17 @@ function beep(at: number, freqs: number[]) {
   }
 }
 
+/** À appeler depuis un geste utilisateur : sans lui, le navigateur laisse l'AudioContext suspendu (sonnerie muette). */
+export function unlockAudio() {
+  ctx ??= new AudioContext();
+  ctx.resume().catch(() => {});
+}
+
 /** Client prioritaire : sonnerie plus aiguë et plus rapprochée, reconnaissable sans regarder l'écran. */
 export function startRingtone(priority = false) {
   stopRingtone();
-  ctx ??= new AudioContext();
-  void ctx.resume();
+  unlockAudio();
+  if (!ctx) return;
   const freqs = priority ? [660, 880] : [440, 480];
   beep(ctx.currentTime, freqs);
   timer = window.setInterval(() => ctx && beep(ctx.currentTime, freqs), priority ? 1800 : 3000);

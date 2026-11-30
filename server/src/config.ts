@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { PASSWORD_ERROR, validPassword } from './password.js';
 
 const env = (name: string, fallback?: string): string => {
   const v = process.env[name] ?? fallback;
@@ -6,12 +7,27 @@ const env = (name: string, fallback?: string): string => {
   return v;
 };
 
-/** Secret obligatoire en production : la valeur de développement par défaut est refusée. */
-const secret = (name: string, devDefault: string): string => {
+/** Valeurs d'exemple connues (.env.example, défauts courants) : refusées en production. */
+const PLACEHOLDERS = ['change-moi', 'changeme', 'change-me', 'a-changer', 'changeit', 'secret', 'password', 'admin', 'openhotline'];
+/** Longueur minimale des secrets machine (JWT, jeton interne, AMI). */
+const MIN_SECRET_LENGTH = 16;
+
+/**
+ * Secret obligatoire en production : valeur de développement, valeur d'exemple ou valeur trop faible refusées.
+ * `isStrong` remplace la règle de longueur par défaut (ex. mot de passe humain).
+ */
+const secret = (
+  name: string,
+  devDefault: string,
+  isStrong: (v: string) => boolean = (v) => v.length >= MIN_SECRET_LENGTH,
+  weakMessage = `${MIN_SECRET_LENGTH} caractères minimum`,
+): string => {
   const v = env(name, devDefault);
-  if (process.env.NODE_ENV === 'production' && v === devDefault) {
-    throw new Error(`${name} doit être défini (valeur par défaut interdite en production)`);
+  if (process.env.NODE_ENV !== 'production') return v;
+  if (v === devDefault || PLACEHOLDERS.includes(v.trim().toLowerCase())) {
+    throw new Error(`${name} doit être défini (valeur par défaut ou d'exemple interdite en production)`);
   }
+  if (!isStrong(v)) throw new Error(`${name} trop faible : ${weakMessage} (ex. openssl rand -hex 24)`);
   return v;
 };
 
@@ -51,6 +67,8 @@ const rpId = (() => {
 export const config = {
   port: Number(env('PORT', '3000')),
   host: env('HOST', '0.0.0.0'),
+  // Proxys approuvés pour X-Forwarded-For (syntaxe proxy-addr : IP, CIDR, loopback/linklocal/uniquelocal, séparés par des virgules)
+  trustProxy: env('TRUST_PROXY', 'loopback,uniquelocal'),
   databaseUrl: env('DATABASE_URL', 'postgres://openhotline:openhotline@localhost:5432/openhotline'),
   jwtSecret: secret('JWT_SECRET', 'dev-secret-a-changer'),
   corsOrigin,
@@ -67,13 +85,13 @@ export const config = {
   internalToken: secret('INTERNAL_TOKEN', 'dev-internal-token'),
   admin: {
     username: env('ADMIN_USERNAME', 'admin'),
-    password: secret('ADMIN_PASSWORD', 'admin'),
+    password: secret('ADMIN_PASSWORD', 'admin', validPassword, PASSWORD_ERROR),
   },
   ami: {
     host: env('AMI_HOST', 'localhost'),
     port: Number(env('AMI_PORT', '5038')),
     user: env('AMI_USER', 'openhotline'),
-    password: env('AMI_PASSWORD', 'openhotline'),
+    password: secret('AMI_PASSWORD', 'openhotline'),
   },
   // Infos SIP transmises au client après connexion
   sip: {

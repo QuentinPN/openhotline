@@ -5,7 +5,7 @@ import {
   deletePasskey, getSecurity, passkeyRegisterOptions, passkeyRegisterVerify, totpDisable, totpEnable,
   totpRecoveryCodes, totpSetup, type SecurityState,
 } from '../lib/api';
-import { askText, confirmDialog, notify, notifyError } from '../lib/dialogs';
+import { askCurrentPassword, askText, confirmDialog, notify, notifyError } from '../lib/dialogs';
 import { createPasskey, passkeysSupported } from '../lib/passkey';
 
 /** Seuil à partir duquel on prévient que les codes de secours s'épuisent */
@@ -54,7 +54,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
 }
 
 /** Activation de la 2FA : QR code, secret en clair, puis code de vérification. */
-function TotpSetup({ onEnabled, onCancel }: { onEnabled: (codes: string[]) => void; onCancel: () => void }) {
+function TotpSetup({ password, onEnabled, onCancel }: { password: string; onEnabled: (codes: string[]) => void; onCancel: () => void }) {
   const [secret, setSecret] = useState('');
   const [qr, setQr] = useState('');
   const [code, setCode] = useState('');
@@ -62,7 +62,7 @@ function TotpSetup({ onEnabled, onCancel }: { onEnabled: (codes: string[]) => vo
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    totpSetup()
+    totpSetup(password)
       .then(async (s) => {
         setSecret(s.secret);
         setQr(await QRCode.toDataURL(s.otpauthUrl, { margin: 1, width: 192 }));
@@ -111,7 +111,7 @@ function TotpSetup({ onEnabled, onCancel }: { onEnabled: (codes: string[]) => vo
 export function SecuritySettings() {
   const [state, setState] = useState<SecurityState | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [setup, setSetup] = useState(false);
+  const [setupPassword, setSetupPassword] = useState<string | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [passkeyError, setPasskeyError] = useState('');
   const webauthn = passkeysSupported();
@@ -120,13 +120,7 @@ export function SecuritySettings() {
   useEffect(() => void reload(), []);
 
   const disable = async () => {
-    const password = await askText({
-      title: 'Désactiver la double authentification',
-      message: 'Saisissez votre mot de passe pour confirmer.',
-      label: 'Mot de passe',
-      type: 'password',
-      confirmLabel: 'Désactiver',
-    });
+    const password = await askCurrentPassword({ title: 'Désactiver la double authentification', confirmLabel: 'Désactiver' });
     if (!password) return;
     totpDisable(password).then(() => { notify('Double authentification désactivée.', 'ok'); return reload(); }).catch(notifyError);
   };
@@ -153,9 +147,11 @@ export function SecuritySettings() {
       confirmLabel: 'Continuer',
     });
     if (!name) return;
+    const password = await askCurrentPassword({ title: 'Ajouter une passkey', confirmLabel: 'Continuer' });
+    if (!password) return;
     setPasskeyError('');
     try {
-      const { challengeId, options } = await passkeyRegisterOptions();
+      const { challengeId, options } = await passkeyRegisterOptions(password);
       await passkeyRegisterVerify(challengeId, name.trim(), await createPasskey(options));
       notify('Passkey ajoutée.', 'ok');
       await reload();
@@ -172,7 +168,14 @@ export function SecuritySettings() {
       confirmLabel: 'Supprimer',
       danger: true,
     });
-    if (ok) deletePasskey(id).then(reload).catch(notifyError);
+    if (!ok) return;
+    const password = await askCurrentPassword({ title: `Supprimer la passkey « ${name} »`, confirmLabel: 'Supprimer' });
+    if (password) deletePasskey(id, password).then(reload).catch(notifyError);
+  };
+
+  const startSetup = async () => {
+    const password = await askCurrentPassword({ title: 'Activer la double authentification', confirmLabel: 'Continuer' });
+    if (password) setSetupPassword(password);
   };
 
   if (!state) return loadError ? <p className="error" role="alert">{loadError}</p> : null;
@@ -200,8 +203,8 @@ export function SecuritySettings() {
 
       {codes ? (
         <RecoveryCodes codes={codes} onDone={() => { setCodes(null); void reload(); }} />
-      ) : setup ? (
-        <TotpSetup onEnabled={(c) => { setSetup(false); setCodes(c); void reload(); }} onCancel={() => setSetup(false)} />
+      ) : setupPassword ? (
+        <TotpSetup password={setupPassword} onEnabled={(c) => { setSetupPassword(null); setCodes(c); void reload(); }} onCancel={() => setSetupPassword(null)} />
       ) : state.totpEnabled ? (
         <div className="row wrap">
           <button type="button" className="btn" onClick={regenerate}>Régénérer les codes de secours</button>
@@ -209,7 +212,7 @@ export function SecuritySettings() {
         </div>
       ) : (
         <div className="row">
-          <button type="button" className="btn" onClick={() => setSetup(true)}>Activer la double authentification</button>
+          <button type="button" className="btn" onClick={startSetup}>Activer la double authentification</button>
         </div>
       )}
 

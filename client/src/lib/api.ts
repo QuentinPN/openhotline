@@ -195,17 +195,19 @@ export const passkeyLoginVerify = (challengeId: string, response: unknown) =>
   api<AuthSession>('/auth/passkey/verify', { body: { challengeId, response }, keepSession: true });
 
 export const getSecurity = () => api<SecurityState>('/auth/security');
-export const totpSetup = () => api<{ secret: string; otpauthUrl: string }>('/auth/totp/setup', { body: {} });
+export const totpSetup = (password: string) =>
+  api<{ secret: string; otpauthUrl: string }>('/auth/totp/setup', { body: { password }, keepSession: true });
 export const totpEnable = (code: string) => api<{ recoveryCodes: string[] }>('/auth/totp/enable', { body: { code } });
 export const totpDisable = (password: string) =>
   api<{ ok: true }>('/auth/totp/disable', { body: { password }, keepSession: true });
 export const totpRecoveryCodes = (code: string) =>
   api<{ recoveryCodes: string[] }>('/auth/totp/recovery-codes', { body: { code } });
-export const passkeyRegisterOptions = () =>
-  api<WebAuthnChallenge<PublicKeyCredentialCreationOptionsJSON>>('/auth/passkeys/register/options', { body: {} });
+export const passkeyRegisterOptions = (password: string) =>
+  api<WebAuthnChallenge<PublicKeyCredentialCreationOptionsJSON>>('/auth/passkeys/register/options', { body: { password }, keepSession: true });
 export const passkeyRegisterVerify = (challengeId: string, name: string, response: unknown) =>
   api<PasskeyInfo>('/auth/passkeys/register/verify', { body: { challengeId, name, response } });
-export const deletePasskey = (id: string) => api<{ ok: true }>(`/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const deletePasskey = (id: string, password: string) =>
+  api<{ ok: true }>(`/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE', body: { password }, keepSession: true });
 export const resetAgentMfa = (agentId: number) => api<{ ok: true }>(`/agents/${agentId}/mfa`, { method: 'DELETE' });
 
 /** Envoi d'un fichier brut (audio) ; même gestion d'erreur que api(). */

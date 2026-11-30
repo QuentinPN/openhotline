@@ -6,7 +6,18 @@ import { clientLogger, LOG_FILES } from '../log.js';
 const LEVEL_NUM: Record<string, number> = { trace: 10, debug: 20, info: 30, warn: 40, error: 50 };
 const LEVEL_NAME: Record<number, string> = { 10: 'trace', 20: 'debug', 30: 'info', 40: 'warn', 50: 'error', 60: 'fatal' };
 
+const MAX_ENTRIES = 500; // plafond par requête (le client envoie des lots de 300 max)
+const MAX_DATA_CHARS = 4000;
+const MAX_TIME_CHARS = 40; // horodatage client (ISO) : au-delà, tronqué
+
 type ClientEntry = { t: string; level: string; msg: string; data?: Record<string, unknown> };
+
+/** Données libres du client : isolées dans `data` (aucun champ serveur écrasable) et tronquées. */
+function clientData(d: unknown) {
+  if (!d || typeof d !== 'object') return undefined;
+  const json = JSON.stringify(d);
+  return json.length > MAX_DATA_CHARS ? json.slice(0, MAX_DATA_CHARS) + '…' : d;
+}
 
 /** Lit la fin d'un fichier de journal (les derniers Mo suffisent pour un diagnostic). */
 async function tail(file: string, bytes = 3 * 1024 * 1024) {
@@ -29,12 +40,14 @@ export async function logRoutes(app: FastifyInstance) {
   app.addHook('preHandler', app.auth);
 
   /** Journaux envoyés par les applis (web, Windows, Android) : écrits dans clients.log. */
-  app.post<{ Body: { source?: string; device?: string; entries?: ClientEntry[] } }>('/logs/client', async (req) => {
+  app.post<{ Body: { source?: string; device?: string; entries?: ClientEntry[] } }>('/logs/client', async (req, reply) => {
     const { source = 'web', device = '', entries = [] } = req.body ?? {};
-    for (const e of entries.slice(0, 500)) {
-      const level = LEVEL_NUM[e.level] ? e.level : 'info';
+    if (!Array.isArray(entries)) return reply.code(400).send({ error: 'entries doit être un tableau' });
+    for (const e of entries.slice(0, MAX_ENTRIES)) {
+      if (!e || typeof e !== 'object') continue;
+      const level = typeof e.level === 'string' && Object.hasOwn(LEVEL_NUM, e.level) ? e.level : 'info';
       (clientLogger as any)[level](
-        { agent: req.user.username, source: String(source).slice(0, 20), device: String(device).slice(0, 200), clientTime: e.t, ...(e.data ?? {}) },
+        { agent: req.user.username, source: String(source).slice(0, 20), device: String(device).slice(0, 200), clientTime: typeof e.t === 'string' ? e.t.slice(0, MAX_TIME_CHARS) : undefined, data: clientData(e.data) },
         String(e.msg ?? '').slice(0, 2000),
       );
     }

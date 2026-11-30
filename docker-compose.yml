@@ -49,7 +49,8 @@ services:
       - greetings:/data/greetings
       - logs:/data/logs
     ports:
-      - "3000:3000"
+      # Local par défaut (Caddy passe par le réseau Docker) ; BIND_ADDR=0.0.0.0 seulement pour un test sur le réseau local
+      - "${BIND_ADDR:-127.0.0.1}:3000:3000"
 
   asterisk:
     build: ./asterisk
@@ -70,7 +71,8 @@ services:
       - greetings:/var/lib/asterisk/sounds/openhotline
     ports:
       - "5060:5060/udp"
-      - "8088:8088"
+      # Local par défaut (Caddy passe par le réseau Docker) ; BIND_ADDR=0.0.0.0 seulement pour un test sur le réseau local
+      - "${BIND_ADDR:-127.0.0.1}:8088:8088"
       - "10000-10099:10000-10099/udp"
 
   web:
@@ -80,7 +82,8 @@ services:
         VITE_API_URL: ${VITE_API_URL}
     restart: unless-stopped
     ports:
-      - "8080:80"
+      # Local par défaut (Caddy passe par le réseau Docker) ; BIND_ADDR=0.0.0.0 seulement pour un test sur le réseau local
+      - "${BIND_ADDR:-127.0.0.1}:8080:80"
 
   # Production : HTTPS automatique (Let's Encrypt). Lancer avec --profile prod
   caddy:

@@ -1,7 +1,7 @@
 import { KeyRound, RotateCcw, ShieldMinus, ShieldOff, ShieldPlus, UserPlus, UserX } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, PASSWORD_MIN_LENGTH, resetAgentMfa, type Agent, type Me } from '../lib/api';
-import { askPassword, confirmDialog, notify, notifyError } from '../lib/dialogs';
+import { askCurrentPassword, askPassword, confirmDialog, notify, notifyError } from '../lib/dialogs';
 import { PageHeader } from './PageHeader';
 
 /** Supervision affichée sous le titre de la page */
@@ -18,9 +18,12 @@ export function presenceLabel(a: Agent, busy: boolean) {
 /** Nouveau mot de passe : le sien (« Mon compte ») ou celui d'un collègue (administrateur). */
 export async function changePassword(a: Pick<Agent, 'id' | 'display_name'>, meId: number) {
   const who = a.id === meId ? 'votre compte' : a.display_name;
+  // Pour soi-même, l'ancien mot de passe est exigé (une session volée ne suffit pas) ; pas pour un collègue
+  const currentPassword = a.id === meId ? await askCurrentPassword({ title: 'Changer votre mot de passe' }) : undefined;
+  if (a.id === meId && !currentPassword) return;
   const password = await askPassword({ title: `Nouveau mot de passe pour ${who}` });
   if (!password) return;
-  api(`/agents/${a.id}/password`, { method: 'PUT', body: { password } })
+  api(`/agents/${a.id}/password`, { method: 'PUT', body: { password, currentPassword }, keepSession: true })
     .then(() => notify('Mot de passe modifié.', 'ok'))
     .catch(notifyError);
 }

@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { before, beforeEach, describe, it } from 'node:test';
+import { before, beforeEach, describe, it, mock } from 'node:test';
 
 // LOG_DIR doit être défini avant l'import des modules (le journal crée ses fichiers à l'import)
 process.env.LOG_DIR = mkdtempSync(path.join(os.tmpdir(), 'openhotline-test-'));
@@ -90,6 +90,72 @@ describe('CallTracker', () => {
     await tracker.idle();
     assert.deepEqual(tracker.liveCallIds(), []);
     assert.ok(row.ended_at);
+  });
+
+  it('finalize échoué : retenté au tick suivant, sans reconcile (un appel transféré en cours n’est pas terminé)', async () => {
+    mock.timers.enable({ apis: ['setInterval'] });
+    const ok = (pool as any).query;
+    try {
+      const t = new CallTracker(ami as any);
+      t.start();
+      ami.emit('event', newchannel);
+      ami.emit('event', dialEnd);
+      await t.idle();
+      (pool as any).query = async (sql: string, p: any[]) => {
+        if (sql.includes('SET ended_at = now()')) throw new Error('db down');
+        return ok(sql, p);
+      };
+      ami.emit('event', hangup);
+      await t.idle();
+      assert.deepEqual(t.liveCallIds(), [1]);
+      mock.timers.tick(5 * 60_000);
+      await t.idle();
+      assert.deepEqual(t.liveCallIds(), [1], 'base toujours en panne : l’appel reste suivi');
+      (pool as any).query = ok;
+      actionResult = { Response: 'Error', Message: 'No such channel' };
+      mock.timers.tick(5 * 60_000);
+      await t.idle();
+      assert.deepEqual(t.liveCallIds(), []);
+      assert.ok(!t.busyAgents().has(7));
+      assert.ok(row.ended_at);
+      t.stop();
+    } finally {
+      (pool as any).query = ok;
+      mock.timers.reset();
+    }
+  });
+
+  it('retryFinalize : l’échec d’un appel n’interrompt pas les suivants', async () => {
+    const t = new CallTracker(ami as any) as any;
+    t.live.set('A', { id: 1 });
+    t.live.set('B', { id: 2 });
+    t.finalizeFailed.add('A');
+    t.finalizeFailed.add('B');
+    const vus: string[] = [];
+    t.finalize = async (id: string) => {
+      vus.push(id);
+      if (id === 'A') throw new Error('db down');
+    };
+    await t.retryFinalize();
+    assert.deepEqual(vus, ['A', 'B']);
+  });
+
+  it('timer périodique : un appel en cours jamais finalisé en échec n’est pas terminé', async () => {
+    mock.timers.enable({ apis: ['setInterval'] });
+    try {
+      const t = new CallTracker(ami as any);
+      t.start();
+      ami.emit('event', newchannel);
+      await t.idle();
+      actionResult = { Response: 'Error', Message: 'No such channel' };
+      (ami as any).connected = true;
+      mock.timers.tick(5 * 60_000);
+      await t.idle();
+      assert.deepEqual(t.liveCallIds(), [1]);
+      t.stop();
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it('reconnexion AMI : un canal disparu est terminé, une erreur de transport est ignorée', async () => {

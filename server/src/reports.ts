@@ -157,7 +157,9 @@ export function reportCsv(r: Report) {
   const withNotes = r.calls.some((c) => c.notes !== undefined);
   const head = ['Date', 'Heure', 'Sens', 'Résultat', 'Société', 'Contact', 'Numéro', 'Agent', 'Attente (s)', 'Durée (s)', 'Motif', 'Message vocal (s)', ...(withNotes ? ['Notes'] : [])];
   const cell = (v: unknown) => {
-    const s = String(v ?? '');
+    let s = String(v ?? '');
+    // Neutralise les formules Excel (= + - @ tab CR), sauf nombres/numéros E.164 légitimes (+33612345678, -5).
+    if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+$/.test(s)) s = `'${s}`;
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = r.calls.map((c) =>

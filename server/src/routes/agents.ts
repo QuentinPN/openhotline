@@ -6,13 +6,10 @@ import { pool } from '../db.js';
 import { parseId } from '../ids.js';
 import { realtime } from '../realtime.js';
 import { clearMfa } from '../mfa.js';
-import { hashPassword, randomSecret } from './auth.js';
+import { PASSWORD_ERROR, validPassword } from '../password.js';
+import { confirmPassword, hashPassword, randomSecret } from './auth.js';
 
 const RESERVED = new Set(['ovh', 'admin-api', 's']);
-
-/** Règle commune des mots de passe (création, changement, réactivation). */
-const PASSWORD_ERROR = 'Mot de passe de 8 caractères minimum';
-const validPassword = (v: unknown) => String(v ?? '').length >= 8;
 
 /** Condition SQL « un autre administrateur actif existe » (paramètre $1 = agent concerné). */
 const OTHER_ACTIVE_ADMIN = 'EXISTS (SELECT 1 FROM agents WHERE is_admin AND active AND id <> $1)';
@@ -140,8 +137,8 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
     },
   );
 
-  /** Changer son propre mot de passe, ou celui d'un agent (administrateur). */
-  app.put<{ Params: { id: string }; Body: { password: string } }>(
+  /** Changer son propre mot de passe (ancien exigé), ou celui d'un agent (administrateur, sans l'ancien). */
+  app.put<{ Params: { id: string }; Body: { password: string; currentPassword?: string } }>(
     '/agents/:id/password',
     { preHandler: app.auth },
     async (req, reply) => {
@@ -150,6 +147,7 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
       if (id !== req.user.id && !req.user.isAdmin) return reply.code(403).send({ error: 'Réservé aux administrateurs' });
       const password = String(req.body?.password ?? '');
       if (!validPassword(password)) return reply.code(400).send({ error: PASSWORD_ERROR });
+      if (id === req.user.id && !(await confirmPassword(req, reply, req.body?.currentPassword))) return;
       // token_version + 1 : les jetons déjà émis (session, appareil) cessent d'être valides
       const { rowCount } = await pool.query(
         'UPDATE agents SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 AND active',
@@ -164,6 +162,8 @@ export async function agentRoutes(app: FastifyInstance, { ami }: { ami: AmiClien
   app.delete<{ Params: { id: string } }>('/agents/:id/mfa', { preHandler: [app.auth, app.adminOnly] }, async (req, reply) => {
     const id = parseId(req.params.id);
     if (id === null) return reply.code(400).send({ error: 'Identifiant invalide' });
+    // Sa propre 2FA se retire depuis « Sécurité », avec le mot de passe : un jeton admin volé ne suffit pas
+    if (id === req.user.id) return reply.code(400).send({ error: 'Retirez votre propre 2FA depuis Mon compte > Sécurité du compte' });
     const { rowCount } = await pool.query('UPDATE agents SET token_version = token_version + 1 WHERE id = $1', [id]);
     if (!rowCount) return reply.code(404).send({ error: 'Agent introuvable' });
     await clearMfa(id);

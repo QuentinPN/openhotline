@@ -6,7 +6,7 @@ import { formatDate, formatNumber } from '../lib/format';
 import { logger, setClientLogLevel } from '../lib/logger';
 import { android } from '../lib/native';
 import { connectRealtime } from '../lib/realtime';
-import { startRingtone, stopRingtone } from '../lib/ringtone';
+import { startRingtone, stopRingtone, unlockAudio } from '../lib/ringtone';
 import { Softphone, type PhoneState } from '../lib/softphone';
 import { confirmLeave } from '../lib/unsaved';
 import { AccountDialog } from './AccountDialog';
@@ -74,11 +74,35 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     const sp = new Softphone(session.sip, setPhone);
     phoneRef.current = sp;
     void sp.start();
-    return () => void sp.stop();
+    // Fermeture / F5 : le cleanup asynchrone ne s'exécute pas au déchargement.
+    // Confirmation si un appel est en cours, puis BYE envoyé tout de suite (best-effort)
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!callRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    // persisted : page mise en bfcache (pas déchargée), l'appel doit continuer
+    const onPageHide = (e: PageTransitionEvent) => {
+      if (!e.persisted) void sp.hangup();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', onPageHide);
+      void sp.stop();
+    };
   }, [session.sip]);
 
   // Un 401 pendant un appel est différé jusqu'à sa fin (voir expireSession)
-  useEffect(() => setCallActive(!!phone.call), [phone.call]);
+  const callRef = useRef(phone.call);
+  callRef.current = phone.call;
+  // Dépend du booléen seul : un changement de l'appel (muet, attente…) ne doit pas lever le report d'expiration
+  const inCall = !!phone.call;
+  useEffect(() => {
+    setCallActive(inCall);
+    return () => setCallActive(false);
+  }, [inCall]);
 
   // --- Appli Android : le service natif garde le lien avec le serveur pour sonner écran verrouillé
   useEffect(() => {
@@ -107,7 +131,6 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
 
   // Fin d'appel (et pas au démarrage, où l'appel décroché depuis la notification n'est pas encore là) :
   // l'appli Android cesse de s'afficher par-dessus l'écran verrouillé
-  const inCall = !!phone.call;
   const wasInCall = useRef(false);
   useEffect(() => {
     if (wasInCall.current && !inCall) android?.onCallEnded?.();
@@ -210,7 +233,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     document.title = `📞 ${phone.call.displayName || formatNumber(phone.call.number)} – OpenHotline`;
     let notif: Notification | undefined;
     if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-      notif = new Notification('Appel entrant', { body: phone.call.displayName || formatNumber(phone.call.number) });
+      notif = new Notification('Appel entrant', { body: phone.call.displayName || formatNumber(phone.call.number), tag: 'openhotline-incoming', requireInteraction: true });
       notif.onclick = () => window.focus();
     }
     return () => {
@@ -220,8 +243,20 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     };
   }, [incoming]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Audio et permission de notification exigent un geste utilisateur : on attend le premier clic / la première touche
   useEffect(() => {
-    if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+    const onGesture = () => {
+      unlockAudio();
+      if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+    window.addEventListener('pointerdown', onGesture, { once: true });
+    window.addEventListener('keydown', onGesture, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
   }, []);
 
   const myStatus = agents.find((a) => a.id === me.id)?.status ?? 'available';
