@@ -2,7 +2,7 @@
 
 ## 1. Introduction
 
-**Périmètre.** Toutes les machines à états de OpenHotline, explicites (colonne CHECK, enum, variable d'état nommée) ou implicites (combinaison de booléens, de `Map` en mémoire, de drapeaux) : `server/` (API, suivi d'appels, AMI, temps réel), `asterisk/config/` (dialplan), `client/` (React + SIP.js), `mobile/android/` (Java) et `desktop/` (Tauri/Rust).
+**Périmètre.** Toutes les machines à états d'OpenHotline, explicites (colonne CHECK, enum, variable d'état nommée) ou implicites (combinaison de booléens, de `Map` en mémoire, de drapeaux) : `server/` (API, suivi d'appels, AMI, temps réel), `asterisk/config/` (dialplan), `client/` (React + SIP.js), `mobile/android/` (Java) et `desktop/` (Tauri/Rust).
 
 **Méthode.** Lecture du code uniquement (aucune exécution), plus lecture du source de `sip.js` 0.21 pour le client. Quatre audits parallèles (serveur/appels, agents/auth/réglages/synchro, client, natif) ont été fusionnés ; les doublons entre rapports (présence/occupé, appels fantômes, agent désactivé, WebSocket) sont regroupés sous un seul ID de bug. Le code évoluant en parallèle, les références sont données par fichier + symbole, pas par numéro de ligne.
 
