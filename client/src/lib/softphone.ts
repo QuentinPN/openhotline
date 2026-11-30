@@ -23,6 +23,8 @@ const sipLog = (level: string, category: string, _label: string | undefined, con
 };
 
 const REGISTER_ERROR = 'Inscription à la ligne refusée';
+/** Délai max. sans issue finale d'un transfert (NOTIFY sipfrag absent ou mal formé) avant de le déclarer échoué. */
+const TRANSFER_TIMEOUT_MS = 30_000;
 
 export type PhoneCall = {
   state: 'incoming' | 'calling' | 'active';
@@ -53,6 +55,7 @@ export class Softphone {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   // Attente/transfert en cours : évite les doubles REFER / re-INVITE simultanés
   private controlBusy = false;
+  private transferTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Retour du réseau : on n’attend pas la fin du délai de reconnexion
   private onOnline = () => {
@@ -252,11 +255,19 @@ export class Softphone {
     logger.info('Transfert', { agent });
     if (!uri || s?.state !== SessionState.Established || this.controlBusy) return;
     this.controlBusy = true;
+    let settled = false; // issue finale connue : fail et le délai de garde ne s'appliquent plus
+    const settle = () => {
+      settled = true;
+      clearTimeout(this.transferTimer);
+    };
     const fail = (reason: string) => {
+      if (settled) return;
+      settle();
       logger.error('Transfert impossible', { agent, reason });
       this.controlBusy = false;
       if (this.session === s) this.set({ error: 'Transfert impossible' });
     };
+    this.transferTimer = setTimeout(() => this.session === s && fail('aucun résultat reçu'), TRANSFER_TIMEOUT_MS);
     s.refer(uri, {
       requestDelegate: { onReject: (r) => fail(`REFER refusé (${r.message.statusCode})`) },
       // Avec ce rappel, le NOTIFY n'est plus accepté automatiquement par SIP.js
@@ -264,10 +275,12 @@ export class Softphone {
         void n.accept();
         const outcome = transferOutcome(n.request.body);
         if (outcome === 'failed') fail(`NOTIFY ${n.request.body.trim()}`);
-        else if (outcome === 'done' && this.session === s) {
+        else if (outcome === 'done') {
+          settle();
+          if (this.session !== s) return;
           logger.info('Transfert abouti, appel quitté', { agent });
           this.hangup();
-        }
+        } else if (/^terminated/i.test(n.request.getHeader('Subscription-State')?.trim() ?? '')) fail('NOTIFY terminé sans résultat');
       },
     }).catch((e) => fail(String(e)));
   }
@@ -336,6 +349,7 @@ export class Softphone {
     if (from && this.session !== from) return;
     this.session = null;
     this.controlBusy = false;
+    clearTimeout(this.transferTimer);
     this.audio.srcObject = null;
     this.set({ call: null });
   }
