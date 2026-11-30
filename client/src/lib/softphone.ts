@@ -10,6 +10,7 @@ import {
   Web,
 } from 'sip.js';
 import type { SipConfig } from './api';
+import { CLAIM_HEADER } from './brand';
 import { createBackoff } from './backoff';
 import { toDialable } from './format';
 import { logger } from './logger';
@@ -299,13 +300,13 @@ export class Softphone {
       from: inv.remoteIdentity.uri.user,
       name: inv.remoteIdentity.displayName,
       sipCallId: inv.request.callId,
-      claim: !!inv.request.getHeader('X-OpenHotline-Claim'),
+      claim: !!inv.request.getHeader(CLAIM_HEADER),
     });
     const id = inv.remoteIdentity;
     const name = id.displayName && !/^(anonymous|unknown)$/i.test(id.displayName) ? id.displayName : '';
     this.track(inv, { state: 'incoming', direction: 'in', number: id.uri.user ?? '', displayName: name });
     // Appel pris depuis la notification Android : déjà accepté par l'utilisateur
-    if (inv.request.getHeader('X-OpenHotline-Claim')) void this.answer();
+    if (inv.request.getHeader(CLAIM_HEADER)) void this.answer();
   }
 
   private track(session: Session, call: Omit<PhoneCall, 'answeredAt' | 'muted' | 'held'>) {

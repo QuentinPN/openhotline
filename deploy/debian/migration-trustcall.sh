@@ -72,7 +72,15 @@ migrer_depuis_trustcall() {
   echo "    Utilisateur système : trustcall -> openhotline (même UID, les fichiers suivent)"
   if id trustcall >/dev/null 2>&1 && ! id openhotline >/dev/null 2>&1; then
     pkill -u trustcall >/dev/null 2>&1 || true
-    usermod -l openhotline -d /var/lib/openhotline -m trustcall
+    # Relance après interruption : si la cible existe déjà, ne pas passer -m (usermod échouerait)
+    if [ -e /var/lib/openhotline ]; then
+      rmdir /var/lib/openhotline 2>/dev/null || echo "    [!] /var/lib/openhotline non vide : contenu conservé, ancien home non déplacé (à vérifier à la main)."
+    fi
+    if [ -e /var/lib/openhotline ]; then
+      usermod -l openhotline -d /var/lib/openhotline trustcall
+    else
+      usermod -l openhotline -d /var/lib/openhotline -m trustcall
+    fi
   fi
   if getent group trustcall >/dev/null && ! getent group openhotline >/dev/null; then
     groupmod -n openhotline trustcall

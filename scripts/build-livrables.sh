@@ -10,13 +10,13 @@ mkdir -p livrables
 
 echo "==> Appli Windows (Tauri)"
 ( cd desktop && npm ci --no-fund --no-audit && npx tauri build )
-cp desktop/src-tauri/target/release/bundle/nsis/OpenHotline_*_x64-setup.exe livrables/OpenHotline-Setup.exe
+cp desktop/src-tauri/target/release/bundle/nsis/OpenHotline_*_x64-setup.exe livrables/OpenHotline-Setup.exe  # noms repris dans client/src/lib/brand.ts (DOWNLOADS)
 
 echo "==> Appli Android"
 JBR="/c/Program Files/Android/Android Studio/jbr"
 [ -d "$JBR" ] && export JAVA_HOME="$JBR"
 [ -f mobile/android/keystore.properties ] || echo "[!] Pas de keystore.properties : APK signé avec la clé de debug (voir mobile/README.md)"
 ( cd mobile/android && ./gradlew assembleRelease --console=plain -q )
-cp mobile/android/app/build/outputs/apk/release/app-release.apk livrables/OpenHotline.apk
+cp mobile/android/app/build/outputs/apk/release/app-release.apk livrables/OpenHotline.apk  # idem
 
 ls -lh livrables/
