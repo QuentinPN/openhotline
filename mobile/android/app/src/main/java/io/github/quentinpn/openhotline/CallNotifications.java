@@ -34,7 +34,7 @@ final class CallNotifications {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
 
         NotificationChannel service = new NotificationChannel(CH_SERVICE, "Connexion à la hotline", NotificationManager.IMPORTANCE_MIN);
-        service.setDescription("Indique qu'OpenHotline est prêt à recevoir les appels");
+        service.setDescription("Indique que " + ctx.getString(R.string.app_name) + " est prêt à recevoir les appels");
         service.setShowBadge(false);
         nm.createNotificationChannel(service);
 
@@ -57,7 +57,7 @@ final class CallNotifications {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new NotificationCompat.Builder(ctx, CH_SERVICE)
                 .setSmallIcon(R.drawable.ic_stat_call)
-                .setContentTitle("OpenHotline")
+                .setContentTitle(ctx.getString(R.string.app_name))
                 .setContentText(text)
                 .setContentIntent(open)
                 .setOngoing(true)

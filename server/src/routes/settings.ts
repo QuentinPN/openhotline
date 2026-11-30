@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
+import { acceptRawBody, replaceFile } from '../files.js';
 import { realtime } from '../realtime.js';
 import { setLogLevel } from '../log.js';
 import { smtpConfigured } from '../reports.js';
@@ -24,11 +25,7 @@ export async function settingsRoutes(app: FastifyInstance) {
   app.addHook('preHandler', app.auth);
 
   // Fichiers audio envoyés tels quels (enregistrement micro du navigateur ou fichier importé)
-  app.addContentTypeParser(
-    /^(audio\/|video\/webm|application\/octet-stream)/,
-    { parseAs: 'buffer', bodyLimit: 20 * 1024 * 1024 },
-    (_req, body, done) => done(null, body),
-  );
+  acceptRawBody(app, /^(audio\/|video\/webm|application\/octet-stream)/, 20 * 1024 * 1024);
 
   const snapshot = async () => {
     const s = await getSettings();
@@ -66,17 +63,14 @@ export async function settingsRoutes(app: FastifyInstance) {
       if (!Buffer.isBuffer(req.body) || req.body.length < 1000) return reply.code(400).send({ error: 'Fichier audio vide' });
 
       // Conversion au format téléphonique (8 kHz mono) + volume normalisé
-      const id = randomBytes(6).toString('hex');
-      const input = path.join(tmpdir(), `greeting-${id}`);
-      const output = path.join(config.greetingsDir, `.${kind}-${id}.wav`);
-      await mkdir(config.greetingsDir, { recursive: true });
+      const input = path.join(tmpdir(), `greeting-${randomBytes(6).toString('hex')}`);
       await writeFile(input, req.body);
       try {
-        await run(config.ffmpegPath, ['-y', '-i', input, '-af', 'loudnorm=I=-16:TP=-1.5', '-ar', '8000', '-ac', '1', '-c:a', 'pcm_s16le', output]);
-        await rename(output, greetingPath(kind));
+        await replaceFile(greetingPath(kind), (output) =>
+          run(config.ffmpegPath, ['-y', '-i', input, '-af', 'loudnorm=I=-16:TP=-1.5', '-ar', '8000', '-ac', '1', '-c:a', 'pcm_s16le', output]),
+        );
       } catch (e) {
         req.log.error(e);
-        await rm(output, { force: true });
         return reply.code(400).send({ error: 'Format audio non reconnu (MP3, WAV, M4A, OGG acceptés)' });
       } finally {
         await rm(input, { force: true });

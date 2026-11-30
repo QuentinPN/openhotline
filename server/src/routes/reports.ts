@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
+import { brandName } from '../branding.js';
 import { CALL_SELECT, pool } from '../db.js';
-import { MONTH, buildReport, monthLabel, previousMonth, reportCsv, sendReport, smtpConfigured } from '../reports.js';
+import { MONTH, buildReport, monthLabel, previousMonth, reportCsv, reportFileName, sendReport, smtpConfigured } from '../reports.js';
 import { getSettings } from '../settings.js';
 
 type MonthQuery = { month?: string; notes?: string };
@@ -55,7 +56,7 @@ export async function reportRoutes(app: FastifyInstance) {
       const r = await buildReport(Number(req.params.id), month, { notes: req.query.notes === '1' });
       return reply
         .type('text/csv; charset=utf-8')
-        .header('Content-Disposition', `attachment; filename="appels-${r.group.name.replace(/[^\w-]+/g, '-')}-${month}.csv"`)
+        .header('Content-Disposition', `attachment; filename="${reportFileName(r, await brandName())}"`)
         .send(reportCsv(r));
     } catch (e) {
       return reply.code(400).send({ error: (e as Error).message });

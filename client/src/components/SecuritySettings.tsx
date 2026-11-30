@@ -3,9 +3,9 @@ import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import {
   deletePasskey, getSecurity, passkeyRegisterOptions, passkeyRegisterVerify, totpDisable, totpEnable,
-  totpRecoveryCodes, totpSetup, type SecurityState,
+  saveFile, totpRecoveryCodes, totpSetup, type SecurityState,
 } from '../lib/api';
-import { APP_NAME } from '../lib/brand';
+import { appName, brandFileName } from '../lib/branding';
 import { askCurrentPassword, askText, confirmDialog, notify, notifyError } from '../lib/dialogs';
 import { createPasskey, passkeysSupported } from '../lib/passkey';
 
@@ -29,13 +29,8 @@ function defaultPasskeyName() {
 function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const text = codes.join('\n');
   const copy = () => navigator.clipboard.writeText(text).then(() => notify('Codes copiés.', 'ok')).catch(notifyError);
-  const download = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([`Codes de secours ${APP_NAME}\n\n${text}\n`], { type: 'text/plain' }));
-    a.download = 'openhotline-codes-de-secours.txt';
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
+  const download = () =>
+    saveFile(new Blob([`Codes de secours ${appName()}\n\n${text}\n`], { type: 'text/plain' }), brandFileName('codes-de-secours.txt'));
   return (
     <div className="card stack">
       <strong>Codes de secours</strong>

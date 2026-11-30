@@ -1,9 +1,9 @@
 import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
+import { apiBase as BASE } from './apiBase';
 import { confirmDialog } from './dialogs';
 import { canFollowUp } from './followUp';
 import { android } from './native';
 
-const BASE =import.meta.env?.VITE_API_URL ?? 'http://localhost:3000';
 const STORAGE_KEY = 'openhotline.session';
 
 /** Longueur minimale d'un mot de passe d'agent (même règle que le serveur) */
@@ -117,7 +117,7 @@ try {
 }
 
 export const getSession = () => session;
-export const apiBase = BASE;
+export { apiBase } from './apiBase';
 
 export function setSession(s: AuthSession | null) {
   session = s;
@@ -220,6 +220,23 @@ export async function apiUpload<T>(path: string, blob: Blob): Promise<T> {
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error ?? `Erreur ${res.status}`);
   return data as T;
+}
+
+/** Propose `blob` au téléchargement sous le nom `name`. */
+export function saveFile(blob: Blob, name: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/** Télécharge un fichier protégé sous le nom choisi par le serveur (Content-Disposition), sinon `fallbackName`. */
+export async function apiDownload(path: string, fallbackName: string) {
+  const res = await fetch(BASE + path, { headers: { Authorization: `Bearer ${session?.token}` } });
+  if (!res.ok) throw new Error('Fichier introuvable');
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName;
+  saveFile(await res.blob(), name);
 }
 
 /** Récupère un fichier protégé (audio) et renvoie une URL locale lisible par <audio>. */

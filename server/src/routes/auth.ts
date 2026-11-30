@@ -10,7 +10,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { config } from '../config.js';
 import { pool } from '../db.js';
-import { clearTotp, consumeRecoveryCode, replaceRecoveryCodes, saveChallenge, takeChallenge, verifyTotp, webauthn } from '../mfa.js';
+import { clearTotp, consumeRecoveryCode, replaceRecoveryCodes, saveChallenge, takeChallenge, rpName, verifyTotp, webauthn } from '../mfa.js';
 import { realtime, type Presence } from '../realtime.js';
 
 export const randomSecret = () => randomBytes(18).toString('base64url');
@@ -247,7 +247,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (rows[0].totp_enabled) return reply.code(409).send({ error: 'La double authentification est déjà active' });
     const secret = generateSecret();
     await pool.query('UPDATE agents SET totp_pending_secret = $2 WHERE id = $1', [req.user.id, secret]);
-    return { secret, otpauthUrl: generateURI({ issuer: webauthn.rpName, label: req.user.username, secret }) };
+    return { secret, otpauthUrl: generateURI({ issuer: await rpName(), label: req.user.username, secret }) };
   });
 
   app.post<{ Body: { code: string } }>('/auth/totp/enable', { preHandler: app.auth }, async (req, reply) => {
@@ -275,7 +275,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!(await confirmPassword(req, reply, req.body?.password))) return;
     const { rows } = await pool.query('SELECT id, transports FROM agent_passkeys WHERE agent_id = $1', [req.user.id]);
     const options = await generateRegistrationOptions({
-      rpName: webauthn.rpName,
+      rpName: await rpName(),
       rpID: webauthn.rpId,
       userName: req.user.username,
       userID: new TextEncoder().encode(String(req.user.id)),

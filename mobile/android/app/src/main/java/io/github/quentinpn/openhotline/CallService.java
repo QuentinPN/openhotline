@@ -165,7 +165,7 @@ public class CallService extends Service {
         AppLog.w("Déconnecté du serveur (code " + code + "), nouvel essai dans " + retryDelay / 1000 + " s");
         if (code == 4001 || code == 401) {
             // Jeton expiré (appli pas ouverte depuis 30 jours) : il faut se reconnecter
-            setStatusText("Session expirée : ouvrez OpenHotline pour vous reconnecter");
+            setStatusText("Session expirée : ouvrez " + getString(R.string.app_name) + " pour vous reconnecter");
             return;
         }
         setStatusText("Reconnexion au serveur…");

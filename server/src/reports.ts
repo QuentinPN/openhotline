@@ -1,3 +1,4 @@
+import { brandName, fileSlug } from './branding.js';
 import { CALL_SELECT, pool } from './db.js';
 import { sendMail, smtpConfigured } from './mailer.js';
 import { getSettings } from './settings.js';
@@ -152,6 +153,9 @@ const dur = (s: number | null | undefined) => {
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+/** Nom du fichier CSV (téléchargement et pièce jointe), préfixé du nom affiché. */
+export const reportFileName = (r: Report, brand: string) => `${fileSlug(brand)}-appels-${r.group.name.replace(/[^\w-]+/g, '-')}-${r.month}.csv`;
+
 /** CSV pour Excel (séparateur « ; », BOM UTF-8). */
 export function reportCsv(r: Report) {
   const withNotes = r.calls.some((c) => c.notes !== undefined);
@@ -171,7 +175,7 @@ export function reportCsv(r: Report) {
 }
 
 /** Version e-mail : synthèse (le détail des appels est joint en CSV). */
-export function reportHtml(r: Report) {
+export function reportHtml(r: Report, brand: string) {
   const td = 'padding:6px 10px;border-bottom:1px solid #e3e7e8;';
   const th = `${td}text-align:left;color:#5f6e72;font-weight:600;`;
   const t = r.totals;
@@ -192,6 +196,7 @@ export function reportHtml(r: Report) {
   ${r.byCategory.length ? `<h2 style="font-size:15px;margin:18px 0 6px;">Motifs des appels</h2>
   <table style="border-collapse:collapse;width:100%;font-size:14px;">${r.byCategory.map((c) => `<tr><td style="${td}">${esc(c.category)}</td><td style="${td}text-align:right;">${c.count}</td></tr>`).join('')}</table>` : ''}
   <p style="margin:20px 0 0;color:#5f6e72;font-size:13px;">Le détail des ${r.calls.length} appels est joint à ce message (fichier CSV, ouvrable avec Excel).</p>
+  <p style="margin:8px 0 0;color:#5f6e72;font-size:13px;">Envoyé par ${esc(brand)}.</p>
 </div></body></html>`;
 }
 
@@ -201,11 +206,12 @@ export { smtpConfigured };
 
 export async function sendReport(r: Report, to: string[]) {
   if (!to.length) throw new Error('Aucun destinataire : ajoutez des adresses dans la fiche de la société mère');
+  const brand = await brandName();
   await sendMail({
     to,
-    subject: `Rapport des appels – ${r.group.name} – ${r.label}`,
-    html: reportHtml(r),
-    attachments: [{ filename: `appels-${r.group.name.replace(/[^\w-]+/g, '-')}-${r.month}.csv`, content: reportCsv(r), contentType: 'text/csv; charset=utf-8' }],
+    subject: `${brand} – Rapport des appels – ${r.group.name} – ${r.label}`,
+    html: reportHtml(r, brand),
+    attachments: [{ filename: reportFileName(r, brand), content: reportCsv(r), contentType: 'text/csv; charset=utf-8' }],
   });
   await pool.query(
     `INSERT INTO report_sends (company_id, month, recipients) VALUES ($1, $2, $3)

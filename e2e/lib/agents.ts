@@ -45,6 +45,13 @@ export class AgentPage {
   }
 }
 
+/** Connexion par l'écran de connexion de l'appli. */
+export async function login(page: Page, account: { username: string; password: string }) {
+  await page.getByLabel('Identifiant').fill(account.username);
+  await page.getByLabel('Mot de passe').fill(account.password);
+  await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+}
+
 /**
  * `connectAgents(...agents)` : crée les agents, puis connecte chacun par l'écran de connexion et attend sa ligne SIP.
  * Tous sont créés avant la première connexion : l'appli charge la liste de l'équipe à l'ouverture (transfert).
@@ -66,9 +73,7 @@ export const test = base.extend<{ connectAgents: (...agents: AgentSpec[]) => Pro
       contexts.push(context);
       const page = await context.newPage();
       await page.goto('/');
-      await page.getByLabel('Identifiant').fill(agent.username);
-      await page.getByLabel('Mot de passe').fill(agent.password);
-      await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
+      await login(page, agent);
       // Pastille verte : temps réel connecté (agent « en ligne ») et softphone inscrit auprès d'Asterisk
       await expect(page.getByText('Ligne connectée')).toBeVisible();
       return new AgentPage(agent, context, page);

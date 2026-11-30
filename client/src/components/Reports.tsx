@@ -1,9 +1,10 @@
 import { ArrowLeft, ChevronRight, Download, Mail, Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, apiObjectUrl, type Me, type Report, type ReportsOverview } from '../lib/api';
+import { api, apiDownload, type Me, type Report, type ReportsOverview } from '../lib/api';
 import { activable } from '../lib/a11y';
 import { confirmDialog } from '../lib/dialogs';
 import { formatDate, formatDuration, formatNumber, plural, pluralize } from '../lib/format';
+import { BrandLogo } from './BrandLogo';
 
 /** Rapports mensuels par société mère : vue d'ensemble du mois, puis rapport détaillé imprimable. */
 export function Reports({ me }: { me: Me }) {
@@ -33,14 +34,10 @@ export function Reports({ me }: { me: Me }) {
       .catch((e) => setError((e as Error).message));
   }, [groupId, month, withNotes]);
 
+  // Nom du fichier choisi par le serveur (préfixé du nom affiché, comme la pièce jointe des rapports envoyés)
   const downloadCsv = async () => {
     if (!report) return;
-    const url = await apiObjectUrl(`/reports/${report.group.id}/csv?month=${report.month}${withNotes ? '&notes=1' : ''}`);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `appels-${report.group.name}-${report.month}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    await apiDownload(`/reports/${report.group.id}/csv?month=${report.month}${withNotes ? '&notes=1' : ''}`, `appels-${report.month}.csv`);
   };
 
   const send = async () => {
@@ -92,7 +89,7 @@ export function Reports({ me }: { me: Me }) {
         ) : (
           <>
             <div className="report-head">
-              <img src="/icon.svg" alt="" width={36} height={36} />
+              <BrandLogo size={36} />
               <div>
                 <h1>Rapport des appels – {report.label}</h1>
                 <p className="muted">{report.group.name} et ses filiales</p>

@@ -1,7 +1,9 @@
 import nodemailer from 'nodemailer';
+import { brandName } from './branding.js';
 import { config } from './config.js';
 
-/** Envoi d'e-mails (rapports mensuels, alertes). Sans SMTP_HOST, rien n'est envoyé. */
+/** Envoi d'e-mails (rapports mensuels, alertes). Sans SMTP_HOST, rien n'est envoyé.
+ *  Sans SMTP_FROM, l'expéditeur porte le nom affiché en vigueur (Réglages > Apparence). */
 export const smtpConfigured = () => !!config.smtp.host;
 
 export async function sendMail(mail: {
@@ -17,5 +19,6 @@ export async function sendMail(mail: {
     secure: config.smtp.port === 465,
     auth: config.smtp.user ? { user: config.smtp.user, pass: config.smtp.password } : undefined,
   });
-  await transport.sendMail({ from: config.smtp.from, ...mail });
+  const from = config.smtp.from || { name: await brandName(), address: 'hotline@localhost' };
+  await transport.sendMail({ from, ...mail });
 }

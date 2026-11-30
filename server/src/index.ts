@@ -6,12 +6,14 @@ import { AmiClient } from './ami.js';
 import { syncAgentsToAsterisk } from './asteriskSync.js';
 import { CallTracker } from './callTracker.js';
 import { config } from './config.js';
+import { adminOnly } from './guards.js';
 import { logger, moduleLog, setLogLevel } from './log.js';
 import { logRoutes } from './routes/logs.js';
 import { getSettings } from './settings.js';
 import { migrate, pool } from './db.js';
 import { realtime } from './realtime.js';
 import { agentRoutes } from './routes/agents.js';
+import { brandingRoutes } from './routes/branding.js';
 import { activeAgent, authRoutes, hashPassword, randomSecret } from './routes/auth.js';
 import { callRoutes } from './routes/calls.js';
 import { companyRoutes } from './routes/companies.js';
@@ -53,7 +55,8 @@ const ami = new AmiClient(config.ami);
 const tracker = new CallTracker(ami);
 const line = new LineMonitor(ami, moduleLog('line'));
 
-await app.register(cors, { origin: config.corsOrigin.split(',') });
+// Content-Disposition lisible par l'appli : elle reprend le nom de fichier choisi par le serveur (exports CSV)
+await app.register(cors, { origin: config.corsOrigin.split(','), exposedHeaders: ['Content-Disposition'] });
 await app.register(jwt, { secret: config.jwtSecret, sign: { expiresIn: '12h' } });
 await app.register(websocket);
 
@@ -68,9 +71,7 @@ app.decorate('auth', async (req: FastifyRequest, reply: FastifyReply) => {
     return reply.code(401).send({ error: 'Non authentifié' });
   }
 });
-app.decorate('adminOnly', async (req: FastifyRequest, reply: FastifyReply) => {
-  if (!req.user?.isAdmin) return reply.code(403).send({ error: 'Réservé aux administrateurs' });
-});
+app.decorate('adminOnly', adminOnly);
 
 // Rejet de promesse non géré : journalisé au lieu de faire planter le processus
 process.on('unhandledRejection', (err) => app.log.error({ mod: 'process', error: String((err as Error)?.stack ?? err) }, 'Promesse rejetée non gérée'));
@@ -104,6 +105,7 @@ await app.register(contactRoutes);
 await app.register(callRoutes, { tracker });
 await app.register(internalRoutes, { tracker });
 await app.register(settingsRoutes);
+await app.register(brandingRoutes);
 await app.register(companyRoutes);
 await app.register(reportRoutes);
 await app.register(importRoutes);

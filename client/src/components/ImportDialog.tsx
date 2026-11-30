@@ -1,6 +1,7 @@
 import { Download, FileUp, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { apiUpload } from '../lib/api';
+import { apiUpload, saveFile } from '../lib/api';
+import { brandFileName } from '../lib/branding';
 import { Modal } from './Modal';
 
 type Result = {
@@ -74,14 +75,7 @@ export function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone:
     }
   };
 
-  const template = () => {
-    const url = URL.createObjectURL(new Blob(['﻿' + TEMPLATE], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'modele-import-openhotline.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const template = () => saveFile(new Blob(['﻿' + TEMPLATE], { type: 'text/csv;charset=utf-8' }), brandFileName('modele-import.csv'));
 
   return (
     <Modal title="Importer depuis Excel" onClose={onClose}>

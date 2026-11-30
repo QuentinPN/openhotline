@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyRound } from 'lucide-react';
-import { APP_NAME } from '../lib/brand';
 import { isMfaRequired, login, loginTotp, passkeyLoginOptions, passkeyLoginVerify, type AuthSession } from '../lib/api';
+import { useBranding } from '../lib/branding';
 import { logger } from '../lib/logger';
 import { android } from '../lib/native';
 import { getPasskey, passkeysSupported } from '../lib/passkey';
+import { BrandLogo } from './BrandLogo';
 import { DownloadLinks } from './DownloadLinks';
 
 export function Login({ onLogin }: { onLogin: (s: AuthSession) => void }) {
@@ -16,6 +17,10 @@ export function Login({ onLogin }: { onLogin: (s: AuthSession) => void }) {
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState(false);
+  const { name } = useBranding();
+  useEffect(() => {
+    document.title = name;
+  }, [name]);
 
   /** Exécute une étape de connexion : erreur affichée, session enregistrée (commun aux trois modes). */
   const run = async (step: () => Promise<AuthSession | null>) => {
@@ -66,7 +71,7 @@ export function Login({ onLogin }: { onLogin: (s: AuthSession) => void }) {
     return (
       <div className="login">
         <form className="login-card" onSubmit={submitCode}>
-          <img src="/icon.svg" alt="" width={48} height={48} />
+          <BrandLogo size={48} />
           <h1>Code de vérification</h1>
           <p className="muted">
             {recovery
@@ -103,8 +108,8 @@ export function Login({ onLogin }: { onLogin: (s: AuthSession) => void }) {
   return (
     <div className="login">
       <form className="login-card" onSubmit={submit}>
-        <img src="/icon.svg" alt="" width={48} height={48} />
-        <h1>{APP_NAME}</h1>
+        <BrandLogo size={48} />
+        <h1>{name}</h1>
         <p className="muted">Connectez-vous pour recevoir les appels de la hotline.</p>
         <label>
           Identifiant
