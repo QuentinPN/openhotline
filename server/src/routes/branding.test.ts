@@ -169,4 +169,6 @@ test('manifeste PWA : logo publié sous le chemin public de l’API indiqué par
   // Sans proxy, l'API est à la racine ; une valeur qui sortirait du site est ignorée
   assert.equal(await iconFor({}), logoUrl);
   assert.equal(await iconFor({ 'x-forwarded-prefix': '//autre.example' }), logoUrl);
+  assert.equal(await iconFor({ 'x-forwarded-prefix': '/api/../..' }), logoUrl);
+  assert.equal(await iconFor({ 'x-forwarded-prefix': '/./api' }), logoUrl);
 });

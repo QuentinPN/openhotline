@@ -82,7 +82,7 @@ export function publicBranding(b: Branding) {
   return { name: b.name, slug: fileSlug(b.name), preset: b.preset, accent: b.accent, logoUrl: b.logo ? logoUrl(b.logo) : null, presets: PRESETS };
 }
 
-/** Segment d'URL sûr (pas de « // », ni de schéma, ni de caractère spécial). */
+/** Segment d'URL sûr (pas de « // », ni de schéma, ni de caractère spécial ; « . » et « .. » refusés par apiPrefix). */
 const PATH_PREFIX = /^(\/[\w.~-]+)*$/;
 
 /**
@@ -91,7 +91,7 @@ const PATH_PREFIX = /^(\/[\w.~-]+)*$/;
  */
 export function apiPrefix(header: unknown): string {
   const v = typeof header === 'string' ? header.trim().replace(/\/+$/, '') : '';
-  return PATH_PREFIX.test(v) ? v : '';
+  return PATH_PREFIX.test(v) && !v.split('/').some((s) => s === '.' || s === '..') ? v : '';
 }
 
 /**

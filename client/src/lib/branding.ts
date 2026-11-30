@@ -76,6 +76,7 @@ export const brandFileName = (suffix: string) => `${branding.slug}-${suffix}`;
 export const logoSrc = (b: Branding) => (b.logoUrl ? apiBase + b.logoUrl : DEFAULT_LOGO);
 
 export function setBranding(b: Branding) {
+  if (!isBranding(b)) return;
   branding = b;
   known = true;
   store(BRANDING_KEY, b);

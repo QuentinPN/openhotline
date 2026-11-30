@@ -89,6 +89,7 @@ export async function brandingRoutes(app: FastifyInstance) {
     reply
       .type('application/manifest+json')
       .header('Cache-Control', 'no-cache')
+      .header('Vary', 'X-Forwarded-Prefix')
       .send(webManifest(await getBranding(), apiPrefix(req.headers['x-forwarded-prefix']))),
   );
 }
