@@ -1,0 +1,4 @@
+# Généré à chaque lancement (secrets de test) et sorties de Playwright
+.env.e2e
+test-results/
+playwright-report/
