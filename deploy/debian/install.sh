@@ -39,10 +39,11 @@ apt-get install -y -qq openssl curl ca-certificates gnupg rsync gettext-base >/d
 
 if [ ! -f "$ENV_FILE" ]; then
   log "Configuration initiale"
-  echo "Infos de la ligne : Manager OVH > Télécom > VoIP > votre ligne > Informations."
-  ask OVH_SIP_USER     "Identifiant SIP OVH (ex : 0033123456789)"
-  ask OVH_SIP_PASSWORD "Mot de passe SIP OVH"
-  ask OVH_SIP_DOMAIN   "Registrar OVH" "sip3.ovh.fr"
+  echo "Infos de la ligne SIP : dans l'espace client de votre opérateur téléphonique."
+  ask OVH_SIP_USER     "Identifiant SIP (ex : 0033123456789)"
+  ask OVH_SIP_PASSWORD "Mot de passe SIP"
+  ask OVH_SIP_DOMAIN   "Serveur SIP (registrar, ex : sip.operateur.fr)"
+  [ -n "$OVH_SIP_DOMAIN" ] || die "Le serveur SIP est obligatoire."
   ask OVH_NUMBER       "Numéro présenté en sortant" "$OVH_SIP_USER"
   ask DOMAIN           "Nom de domaine de l'appli (ou IP du serveur pour un test)" "$(hostname -f)"
   ask PUBLIC_IP        "IP publique du serveur" "$(curl -fsS4 --max-time 5 https://api.ipify.org || true)"
@@ -92,7 +93,7 @@ WEBAUTHN_ORIGIN='https://$DOMAIN'
 # ANDROID_CERT_SHA256='AA:BB:...'
 
 # Envoi des rapports mensuels par e-mail (facultatif) : décommenter et compléter
-# SMTP_HOST='ssl0.ovh.net'
+# SMTP_HOST='smtp.votrefournisseur.fr'
 # SMTP_PORT='465'
 # SMTP_USER='hotline@votresociete.fr'
 # SMTP_PASSWORD='...'
@@ -287,7 +288,7 @@ cat <<EOF
 
    Application   : https://$DOMAIN
    Connexion     : admin / $ADMIN_PASSWORD
-   Ligne OVH     : $( [ "$REG" -gt 0 ] && echo "inscrite" || echo "pas encore inscrite (vérifier dans 1 min : asterisk -rx 'pjsip show registrations')" )
+   Ligne SIP     : $( [ "$REG" -gt 0 ] && echo "inscrite" || echo "pas encore inscrite (vérifier dans 1 min : asterisk -rx 'pjsip show registrations')" )
 
    Configuration : $ENV_FILE   (puis relancer ce script)
    Journaux      : journalctl -u openhotline-api -f
