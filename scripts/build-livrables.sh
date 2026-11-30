@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Recompile les applis Windows et Android et les place dans livrables/. Le serveur les propose au téléchargement
 # (https://VOTRE-DOMAINE/api/telechargements/windows et .../android) ; sans livrables locaux, il renvoie vers la
-# dernière release GitHub (voir README, « Publier une version »).
+# dernière release GitHub (voir docs/INSTALLATION.md, « Publier une version »).
 #
 # À lancer sur un PC Windows avec : Node 22, Rust (rustup), Android Studio.
 #   bash scripts/build-livrables.sh

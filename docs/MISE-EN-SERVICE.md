@@ -111,11 +111,11 @@ Cochez chaque point dans l'ordre. En cas d'échec, voyez la section **Dépannage
 - [ ] **Fermeture** : dans *Réglages*, choisissez *Forcer fermée* et appelez. Vous devez entendre l'annonce « fermée ». Remettez ensuite *Selon les horaires*.
 - [ ] **4G** : refaites un appel avec un agent sur mobile en 4G, sans Wi-Fi.
 - [ ] **Android verrouillé** : verrouillez le téléphone Android et appelez. Il doit sonner en plein écran ; appuyez sur *Décrocher*.
-- [ ] **Sauvegarde** : vérifiez qu'une archive existe dans `/var/backups/openhotline` et que la copie hors machine (`BACKUP_REMOTE`) fonctionne, puis **testez une restauration** (`restore.sh`) sur un serveur de test. Voir la section « Sauvegarde et restauration » du README.
+- [ ] **Sauvegarde** : vérifiez qu'une archive existe dans `/var/backups/openhotline` et que la copie hors machine (`BACKUP_REMOTE`) fonctionne, puis **testez une restauration** (`restore.sh`) sur un serveur de test. Voir la section « Sauvegarde et restauration » du [guide d'installation](INSTALLATION.md#sauvegarde-et-restauration).
 
 ## 4. Installer les applis des agents
 
-Les liens se trouvent sur la page de connexion de l'appli (*Installer l'appli : Windows · Android*). Le serveur sert les applis déposées dans son dossier `livrables/` (ex. applis à la marque), sinon celles de la dernière release GitHub (voir le README, « Applis des agents »).
+Les liens se trouvent sur la page de connexion de l'appli (*Installer l'appli : Windows · Android*). Le serveur sert les applis déposées dans son dossier `livrables/` (ex. applis à la marque), sinon celles de la dernière release GitHub (voir [Applis des agents](INSTALLATION.md#applis-des-agents-windows-et-android) dans le guide d'installation).
 
 ### Windows
 

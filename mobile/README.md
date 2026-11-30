@@ -26,7 +26,7 @@ cd mobile/android
 ./gradlew assembleRelease
 ```
 
-L'APK est produit dans `app/build/outputs/apk/release/app-release.apk`. Le script `scripts/build-livrables.sh` le copie dans `livrables/OpenHotline.apk`, d'où le serveur le propose au téléchargement. Sans ce fichier, le serveur renvoie vers l'APK de la dernière release GitHub (voir le README principal).
+L'APK est produit dans `app/build/outputs/apk/release/app-release.apk`. Le script `scripts/build-livrables.sh` le copie dans `livrables/OpenHotline.apk`, d'où le serveur le propose au téléchargement. Sans ce fichier, le serveur renvoie vers l'APK de la dernière release GitHub (voir [Applis des agents](../docs/INSTALLATION.md#applis-des-agents-windows-et-android)).
 
 ## Clé de signature : à conserver précieusement
 
@@ -36,9 +36,8 @@ Android n'installe une mise à jour que si elle est signée avec **la même clé
 
 - **Sauvegardez-les** hors de la machine de build (gestionnaire de mots de passe).
 - Si la clé est perdue, chaque utilisateur devra désinstaller puis réinstaller l'appli.
-- Les APK signés avant le changement de nom (certificat `CN=TrustCall`) ne se mettent pas à jour vers ceux signés avec cette clé : désinstaller, puis installer.
 
-**Build personnalisé (votre propre clé).** Une appli à la marque (`BRAND_ID`, voir le README principal) se signe avec votre clé, jamais avec celle du projet. Créez-la une fois et gardez-la pour toutes les mises à jour :
+**Build personnalisé (votre propre clé).** Une appli à la marque (`BRAND_ID`, voir [Personnaliser la marque](../docs/INSTALLATION.md#personnaliser-la-marque)) se signe avec votre clé, jamais avec celle du projet. Créez-la une fois et gardez-la pour toutes les mises à jour :
 
 ```bash
 keytool -genkeypair -keystore ma-hotline.jks -storetype PKCS12 -alias ma-hotline -keyalg RSA -keysize 4096 -validity 10958 -dname "CN=Ma Hotline"

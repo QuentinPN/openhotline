@@ -5,4 +5,4 @@ Dossier des applis compilées par `scripts/build-livrables.sh` : `OpenHotline-Se
 [releases GitHub](https://github.com/quentinpn/openhotline/releases).
 
 Le serveur sert les fichiers présents ici sur `/api/telechargements/windows` et `/api/telechargements/android` (ex. des
-applis à la marque). Un fichier absent renvoie vers la dernière release (`RELEASES_URL`). Voir le README principal.
+applis à la marque). Un fichier absent renvoie vers la dernière release (`RELEASES_URL`). Voir [docs/INSTALLATION.md](../docs/INSTALLATION.md).
