@@ -111,6 +111,7 @@ Cochez chaque point dans l'ordre. En cas d'échec, voyez la section **Dépannage
 - [ ] **Fermeture** : dans *Réglages*, choisissez *Forcer fermée* et appelez. Vous devez entendre l'annonce « fermée ». Remettez ensuite *Selon les horaires*.
 - [ ] **4G** : refaites un appel avec un agent sur mobile en 4G, sans Wi-Fi.
 - [ ] **Android verrouillé** : verrouillez le téléphone Android et appelez. Il doit sonner en plein écran ; appuyez sur *Décrocher*.
+- [ ] **Sauvegarde** : vérifiez qu'une archive existe dans `/var/backups/openhotline` et que la copie hors machine (`BACKUP_REMOTE`) fonctionne, puis **testez une restauration** (`restore.sh`) sur un serveur de test. Voir la section « Sauvegarde et restauration » du README.
 
 ## 4. Installer les applis des agents
 
