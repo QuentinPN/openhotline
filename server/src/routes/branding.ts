@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance } from 'fastify';
 import { LOGO_MAX_BYTES, getBranding, publicBranding, saveBranding, sniffImage, validateBranding, webManifest } from '../branding.js';
 import { config } from '../config.js';
 import { acceptRawBody, replaceFile } from '../files.js';
 import { realtime } from '../realtime.js';
 
 const logoPath = () => path.join(config.brandingDir, 'logo');
+const NOT_AN_IMAGE = 'Image non reconnue : PNG, JPEG, WebP ou SVG';
 
 /**
  * Le logo est servi sans authentification et peut être un SVG (donc contenir du script) : interdit de tout exécuter
@@ -23,6 +24,12 @@ const LOGO_HEADERS = {
 export async function brandingRoutes(app: FastifyInstance) {
   // Le type réel est vérifié sur le contenu : le Content-Type annoncé sert seulement à accepter le corps brut
   acceptRawBody(app, /^(image\/|application\/octet-stream)/, LOGO_MAX_BYTES);
+  // Refus du corps lui-même (trop lourd, type non accepté) : message lisible par l'administrateur
+  app.setErrorHandler((err: FastifyError, _req, reply) => {
+    if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.code(413).send({ error: `Logo trop lourd : ${LOGO_MAX_BYTES / 1024} Ko maximum` });
+    if (err.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') return reply.code(415).send({ error: NOT_AN_IMAGE });
+    return reply.send(err);
+  });
 
   const admin = { preHandler: [app.auth, app.adminOnly] };
 
@@ -60,7 +67,7 @@ export async function brandingRoutes(app: FastifyInstance) {
   app.post('/branding/logo', admin, async (req, reply) => {
     const body = req.body;
     const image = Buffer.isBuffer(body) ? sniffImage(body) : null;
-    if (!Buffer.isBuffer(body) || !image) return reply.code(400).send({ error: 'Image non reconnue : PNG, JPEG, WebP ou SVG' });
+    if (!Buffer.isBuffer(body) || !image) return reply.code(400).send({ error: NOT_AN_IMAGE });
     await replaceFile(logoPath(), (tmp) => writeFile(tmp, body));
     await saveBranding({ logo: { ...image, v: createHash('sha256').update(body).digest('hex').slice(0, 16) } });
     req.log.info({ mod: 'settings', agent: req.user.username }, 'Logo remplacé');
