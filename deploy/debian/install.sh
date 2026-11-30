@@ -26,6 +26,10 @@ die()  { printf '\033[1;31m[x] %s\033[0m\n' "$*" >&2; exit 1; }
 [ "$ID" = "debian" ] || die "Ce script est prévu pour Debian (détecté : $ID)."
 case "$VERSION_ID" in 12|13) ;; *) warn "Debian $VERSION_ID non testée, on continue." ;; esac
 
+# ------------------------------------------------------------------ Ancienne installation (TrustCall)
+. "$REPO_DIR/deploy/debian/migration-trustcall.sh"
+migrer_depuis_trustcall
+
 # ------------------------------------------------------------------ Configuration
 ask() { # ask VAR "Question" "défaut"
   local var=$1 q=$2 def=${3:-} val
