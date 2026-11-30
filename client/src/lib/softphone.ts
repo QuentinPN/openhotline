@@ -13,7 +13,7 @@ import type { SipConfig } from './api';
 import { createBackoff } from './backoff';
 import { toDialable } from './format';
 import { logger } from './logger';
-import { callErrorMessage, sipStatusMessage } from './sipErrors';
+import { callErrorMessage, sipStatusMessage, transferOutcome } from './sipErrors';
 
 /** Journaux de SIP.js renvoyés vers le journal de l'appli (trace = messages SIP complets). */
 const sipLog = (level: string, category: string, _label: string | undefined, content: string) => {
@@ -241,13 +241,35 @@ export class Softphone {
     this.sdh?.sendDtmf(tone);
   }
 
-  /** Transfert direct vers un collègue (identifiant) ou un numéro externe. */
-  transfer(target: string) {
-    const uri = UserAgent.makeURI(`sip:${toDialable(target) || target}@${this.cfg.domain}`);
-    logger.info('Transfert', { target });
-    if (!uri || this.session?.state !== SessionState.Established || this.controlBusy) return;
+  /**
+   * Transfert direct vers un collègue. `agent` est son identifiant, utilisé tel quel (extension interne de
+   * `[from-agents]`) : pas de `toDialable`, qui effacerait les lettres d'un identifiant comme « bruno2 ».
+   * Asterisk n'envoie pas de BYE après un transfert réussi : c'est le NOTIFY sipfrag 2xx qui libère l'agent.
+   */
+  transfer(agent: string) {
+    const uri = UserAgent.makeURI(`sip:${agent}@${this.cfg.domain}`);
+    const s = this.session;
+    logger.info('Transfert', { agent });
+    if (!uri || s?.state !== SessionState.Established || this.controlBusy) return;
     this.controlBusy = true;
-    this.session.refer(uri).catch((e) => logger.error('Transfert impossible', { error: String(e) })).finally(() => (this.controlBusy = false));
+    const fail = (reason: string) => {
+      logger.error('Transfert impossible', { agent, reason });
+      this.controlBusy = false;
+      if (this.session === s) this.set({ error: 'Transfert impossible' });
+    };
+    s.refer(uri, {
+      requestDelegate: { onReject: (r) => fail(`REFER refusé (${r.message.statusCode})`) },
+      // Avec ce rappel, le NOTIFY n'est plus accepté automatiquement par SIP.js
+      onNotify: (n) => {
+        void n.accept();
+        const outcome = transferOutcome(n.request.body);
+        if (outcome === 'failed') fail(`NOTIFY ${n.request.body.trim()}`);
+        else if (outcome === 'done' && this.session === s) {
+          logger.info('Transfert abouti, appel quitté', { agent });
+          this.hangup();
+        }
+      },
+    }).catch((e) => fail(String(e)));
   }
 
   private get sdh() {

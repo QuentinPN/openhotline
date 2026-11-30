@@ -22,3 +22,13 @@ export function callErrorMessage(e: unknown): string {
   }
   return 'Appel impossible : problème de connexion au serveur téléphonique';
 }
+
+/**
+ * Issue d'un transfert d'après le corps « message/sipfrag » des NOTIFY qui suivent le REFER (RFC 3515) :
+ * « SIP/2.0 100 Trying » = en cours, 2xx = le correspondant a repris l'appel, 3xx et plus = échec.
+ */
+export function transferOutcome(sipfrag: string): 'pending' | 'done' | 'failed' {
+  const code = Number(/^SIP\/2\.0\s+(\d{3})/.exec(sipfrag.trim())?.[1]);
+  if (code >= 200 && code < 300) return 'done';
+  return code >= 300 ? 'failed' : 'pending';
+}
