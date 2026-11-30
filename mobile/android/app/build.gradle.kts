@@ -4,10 +4,11 @@ plugins {
     id("com.android.application")
 }
 
-// Clé de signature de la société (voir mobile/README.md). Sans elle, l'APK est signé avec la clé de debug.
+// Clé de signature (voir mobile/README.md) : keystore.properties à côté de settings.gradle.kts, ou fichier désigné par
+// -PkeystoreProperties=chemin. storeFile y est relatif au dossier du fichier. Sans clé, l'APK est signé avec la clé de debug.
+val keystoreFile = providers.gradleProperty("keystoreProperties").map { rootProject.file(it) }.getOrElse(rootProject.file("keystore.properties"))
 val keystoreProps = Properties().apply {
-    val f = rootProject.file("keystore.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+    if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) }
 }
 
 android {
@@ -15,7 +16,9 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "io.github.quentinpn.openhotline"
+        // Appli à la marque (scripts/build-livrables.sh, BRAND_ID) : identifiant distinct, installable à côté de l'appli
+        // standard. Le namespace et le package Java ne changent pas.
+        applicationId = providers.gradleProperty("brandId").getOrElse("io.github.quentinpn.openhotline")
         minSdk = 29          // Android 10
         targetSdk = 35
         versionCode = 2
@@ -25,7 +28,7 @@ android {
     signingConfigs {
         if (keystoreProps.isNotEmpty()) {
             create("company") {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storeFile = keystoreFile.parentFile.resolve(keystoreProps.getProperty("storeFile"))
                 storePassword = keystoreProps.getProperty("storePassword")
                 keyAlias = keystoreProps.getProperty("keyAlias")
                 keyPassword = keystoreProps.getProperty("keyPassword")
