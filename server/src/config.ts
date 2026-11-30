@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { APP_NAME } from './brand.js';
 import { PASSWORD_ERROR, validPassword } from './password.js';
 
 const env = (name: string, fallback?: string): string => {
@@ -79,7 +80,7 @@ export const config = {
       ...(env('WEBAUTHN_ORIGIN', '') || corsOrigin).split(',').map((o) => o.trim()),
       ...(androidPackage ? androidCertSha256.map(androidOrigin) : []),
     ],
-    rpName: env('WEBAUTHN_RP_NAME', 'OpenHotline'),
+    rpName: env('WEBAUTHN_RP_NAME', APP_NAME),
   },
   android: { package: androidPackage, certSha256: androidCertSha256 },
   internalToken: secret('INTERNAL_TOKEN', 'dev-internal-token'),
@@ -114,6 +115,6 @@ export const config = {
     port: Number(env('SMTP_PORT', '587')),
     user: env('SMTP_USER', ''),
     password: env('SMTP_PASSWORD', ''),
-    from: env('SMTP_FROM', 'OpenHotline <hotline@localhost>'),
+    from: env('SMTP_FROM', `${APP_NAME} <hotline@localhost>`),
   },
 };

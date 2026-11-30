@@ -1,3 +1,6 @@
+# Projet « openhotline » : volumes nommés openhotline_pgdata, openhotline_voicemail… quel que soit le dossier
+name: openhotline
+
 services:
   db:
     image: postgres:16-alpine
