@@ -9,9 +9,9 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
-    // Comme Caddy et nginx en production : manifeste PWA servi par l'API, qui y référence son logo sous /api
+    // Comme Caddy et nginx en production : manifeste PWA servi par l'API, à qui on indique son chemin public (logo)
     proxy: {
-      '/manifest.webmanifest': API,
+      '/manifest.webmanifest': { target: API, headers: { 'X-Forwarded-Prefix': '/api' } },
       '/api': { target: API, rewrite: (p) => p.replace(/^\/api/, '') },
     },
   },

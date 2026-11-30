@@ -14,9 +14,12 @@
 		reverse_proxy api:3000
 	}
 
-	# Manifeste PWA : nom, icône et couleurs choisis dans Réglages > Apparence, servi par l'API
+	# Manifeste PWA : nom, icône et couleurs choisis dans Réglages > Apparence, servi par l'API,
+	# qui y référence son logo sous son chemin public (handle_path ci-dessus)
 	handle /manifest.webmanifest {
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-Prefix /api
+		}
 	}
 
 	# WebSocket SIP des softphones  ->  wss://DOMAIN/sip

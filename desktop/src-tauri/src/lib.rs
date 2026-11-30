@@ -131,6 +131,9 @@ fn create_main_window(app: &AppHandle, server: Option<Url>, start_hidden: bool) 
             "--disable-backgrounding-occluded-windows"
         ))
         .on_document_title_changed(move |window, title| {
+            if title.is_empty() {
+                return;
+            }
             let ringing = title.starts_with(RINGING_PREFIX);
             let _ = window.set_title(&title);
             if ringing {

@@ -1,34 +1,20 @@
 // Marque affichée (nom, thème, logo), réglée par l'administrateur : clé « branding » de la table settings.
 import { APP_NAME } from './brand.js';
 import { pool } from './db.js';
-
-/**
- * Préréglages de thème : identifiants, accent et fond en mode clair (validation et manifeste PWA).
- * Repris de client/src/lib/theme.ts (PRESETS, palettes complètes) : à modifier ensemble, branding.test.ts vérifie qu'ils concordent.
- */
-export const PRESETS = {
-  neutre: { accent: '#0f6e6e', bg: '#f4f6f7' },
-  ocean: { accent: '#1d5fb8', bg: '#f3f6fa' },
-  foret: { accent: '#2f6b35', bg: '#f4f7f3' },
-  ambre: { accent: '#94500a', bg: '#f8f6f2' },
-  prune: { accent: '#7d2e7d', bg: '#f7f4f7' },
-} as const;
-export type PresetId = keyof typeof PRESETS;
+import { PRESETS, findPreset, type PresetId } from './themes.js';
 
 export const NAME_MAX_LENGTH = 40;
 /** Logo : 512 Ko au plus (un logo n'a pas besoin de plus, et il est servi sans authentification). */
 export const LOGO_MAX_BYTES = 512 * 1024;
-/** Chemin public de l'API derrière le proxy (deploy/Caddyfile, deploy/debian/nginx-openhotline.conf) : icône du manifeste. */
-const API_PREFIX = '/api';
-/** Logo par défaut, servi par l'appli web (client/public/icon.svg). */
-const DEFAULT_ICON = { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' };
+/** Logo par défaut, servi par l'appli web (client/public/icon.svg) : relatif au manifeste, publié à la racine du site. */
+const DEFAULT_ICON = { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' };
 
 export type LogoType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/svg+xml';
 /** `v` : empreinte du fichier, mise dans l'URL (cache du navigateur invalidé à chaque nouveau logo). */
 export type Logo = { type: LogoType; v: string; sizes: string };
 export type Branding = { name: string; preset: PresetId; accent: string | null; logo: Logo | null };
 
-export const DEFAULT_BRANDING: Branding = { name: APP_NAME, preset: 'neutre', accent: null, logo: null };
+export const DEFAULT_BRANDING: Branding = { name: APP_NAME, preset: PRESETS[0].id, accent: null, logo: null };
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -40,7 +26,7 @@ export function validateBranding(input: any, base: Branding = DEFAULT_BRANDING):
   if (!name || name.length > NAME_MAX_LENGTH || CONTROL_CHARS.test(name)) {
     throw new Error(`Nom affiché : entre 1 et ${NAME_MAX_LENGTH} caractères`);
   }
-  if (typeof s.preset !== 'string' || !Object.hasOwn(PRESETS, s.preset)) throw new Error('Thème inconnu');
+  if (!findPreset(s.preset)) throw new Error('Thème inconnu');
   if (s.accent !== null && !(typeof s.accent === 'string' && HEX_COLOR.test(s.accent))) {
     throw new Error("Couleur d'accent invalide (format #rrggbb)");
   }
@@ -88,22 +74,41 @@ export function fileSlug(name: string): string {
 /** URL du logo, relative à l'API ; l'empreinte change à chaque logo (cache du navigateur). */
 const logoUrl = (logo: Logo) => `/branding/logo?v=${logo.v}`;
 
-/** Ce que voient les clients, connectés ou non (écran de connexion) : `logoUrl` null = logo par défaut. */
+/**
+ * Ce que voient les clients, connectés ou non (écran de connexion) : `logoUrl` null = logo par défaut. Les préréglages
+ * (palettes complètes) accompagnent la marque : le client n'en a pas de copie.
+ */
 export function publicBranding(b: Branding) {
-  return { name: b.name, slug: fileSlug(b.name), preset: b.preset, accent: b.accent, logoUrl: b.logo ? logoUrl(b.logo) : null };
+  return { name: b.name, slug: fileSlug(b.name), preset: b.preset, accent: b.accent, logoUrl: b.logo ? logoUrl(b.logo) : null, presets: PRESETS };
 }
 
-/** Manifeste PWA (nom et icône de l'appli installée, couleurs de la barre et de l'écran de lancement). */
-export function webManifest(b: Branding) {
-  const preset = PRESETS[b.preset];
+/** Segment d'URL sûr (pas de « // », ni de schéma, ni de caractère spécial ; « . » et « .. » refusés par apiPrefix). */
+const PATH_PREFIX = /^(\/[\w.~-]+)*$/;
+
+/**
+ * Chemin public de l'API d'après l'en-tête X-Forwarded-Prefix posé par le proxy sur le manifeste (« /api » pour
+ * deploy/Caddyfile et deploy/debian/nginx-openhotline.conf). Absent ou invalide : API servie à la racine (accès direct).
+ */
+export function apiPrefix(header: unknown): string {
+  const v = typeof header === 'string' ? header.trim().replace(/\/+$/, '') : '';
+  return PATH_PREFIX.test(v) && !v.split('/').some((s) => s === '.' || s === '..') ? v : '';
+}
+
+/**
+ * Manifeste PWA, publié à la racine du site (nom et icône de l'appli installée, couleurs de la barre et de l'écran de
+ * lancement). URL relatives au manifeste, sauf le logo, servi par l'API sous `prefix` (cf. apiPrefix).
+ */
+export function webManifest(b: Branding, prefix: string) {
+  const { light } = findPreset(b.preset) ?? PRESETS[0];
   return {
     name: b.name,
     short_name: b.name.length <= 12 ? b.name : b.name.slice(0, 12).trim(),
-    start_url: '/',
+    start_url: './',
+    scope: './',
     display: 'standalone',
-    background_color: preset.bg,
-    theme_color: b.accent ?? preset.accent,
-    icons: [b.logo ? { src: API_PREFIX + logoUrl(b.logo), sizes: b.logo.sizes, type: b.logo.type } : DEFAULT_ICON],
+    background_color: light.bg,
+    theme_color: b.accent ?? light.accent,
+    icons: [b.logo ? { src: prefix + logoUrl(b.logo), sizes: b.logo.sizes, type: b.logo.type } : DEFAULT_ICON],
   };
 }
 

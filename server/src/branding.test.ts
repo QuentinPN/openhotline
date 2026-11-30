@@ -3,7 +3,6 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { beforeEach, test } from 'node:test';
 import nodemailer from 'nodemailer';
 
@@ -11,17 +10,8 @@ process.env.LOG_DIR = mkdtempSync(join(tmpdir(), 'openhotline-test-'));
 process.env.SMTP_HOST = 'smtp.invalid';
 const { pool } = await import('./db.js');
 const { realtime } = await import('./realtime.js');
-const { PRESETS } = await import('./branding.js');
 const { sendReport } = await import('./reports.js');
 const { LineMonitor } = await import('./lineMonitor.js');
-
-test('préréglages identiques côté serveur et côté client (identifiants, accent et fond clairs)', async () => {
-  const client = await import(pathToFileURL(join(import.meta.dirname, '../../client/src/lib/theme.ts')).href);
-  assert.deepEqual(
-    PRESETS,
-    Object.fromEntries(client.PRESETS.map((p: any) => [p.id, { accent: p.light.accent, bg: p.light.bg }])),
-  );
-});
 
 // --- E-mails : nom affiché en vigueur (envoi SMTP simulé)
 let sent: any[];
