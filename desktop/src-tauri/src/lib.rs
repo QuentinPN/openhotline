@@ -147,7 +147,7 @@ pub fn run() {
     tauri::Builder::default()
         // Un seul OpenHotline à la fois : relancer l'appli réaffiche la fenêtre existante
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
-        // Journal local : %LOCALAPPDATA%r.openhotline.desktop\logs	rustcall.log (5 fichiers de 2 Mo)
+        // Journal local : %LOCALAPPDATA%\io.github.quentinpn.openhotline.desktop\logs\openhotline.log (5 fichiers de 2 Mo)
         // (les événements de la page web sont, eux, envoyés au serveur)
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -267,7 +267,7 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("erreur au lancement de OpenHotline");
+        .expect("erreur au lancement d'OpenHotline");
 }
 
 #[cfg(test)]

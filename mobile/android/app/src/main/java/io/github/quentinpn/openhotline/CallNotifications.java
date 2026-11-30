@@ -34,7 +34,7 @@ final class CallNotifications {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
 
         NotificationChannel service = new NotificationChannel(CH_SERVICE, "Connexion à la hotline", NotificationManager.IMPORTANCE_MIN);
-        service.setDescription("Indique que OpenHotline est prêt à recevoir les appels");
+        service.setDescription("Indique qu'OpenHotline est prêt à recevoir les appels");
         service.setShowBadge(false);
         nm.createNotificationChannel(service);
 
