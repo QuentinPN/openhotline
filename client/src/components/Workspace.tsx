@@ -1,6 +1,7 @@
 import { AlertTriangle, BarChart3, BookUser, History, LogOut, Phone, Settings as SettingsIcon, UserRound, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBase, setCallActive, takeCallback, type Agent, type AuthSession, type Call, type Contact, type HotlineSettings, type LineState, type Presence, type Stats } from '../lib/api';
+import { APP_NAME } from '../lib/brand';
 import { notify } from '../lib/dialogs';
 import { formatDate, formatNumber } from '../lib/format';
 import { logger, setClientLogLevel } from '../lib/logger';
@@ -230,7 +231,7 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
     startRingtone();
     // Le préfixe 📞 fait passer l'appli Windows au premier plan (cf. desktop/src-tauri/src/lib.rs)
     const previousTitle = document.title;
-    document.title = `📞 ${phone.call.displayName || formatNumber(phone.call.number)} – OpenHotline`;
+    document.title = `📞 ${phone.call.displayName || formatNumber(phone.call.number)} – ${APP_NAME}`;
     let notif: Notification | undefined;
     if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
       notif = new Notification('Appel entrant', { body: phone.call.displayName || formatNumber(phone.call.number), tag: 'openhotline-incoming', requireInteraction: true });
@@ -329,14 +330,14 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
   const toCallBack = stats?.to_callback ?? 0;
   useEffect(() => {
     if (incoming) return;
-    document.title = `${toCallBack ? `(${toCallBack}) ` : ''}${pageLabel} – OpenHotline`;
+    document.title = `${toCallBack ? `(${toCallBack}) ` : ''}${pageLabel} – ${APP_NAME}`;
   }, [pageLabel, toCallBack, incoming]);
 
   return (
     <div className={`app ${view === 'phone' || incoming ? 'show-phone' : ''}`}>
       <aside className="sidebar">
         <div className="brand">
-          <img src="/icon.svg" alt="" width={28} height={28} /> OpenHotline
+          <img src="/icon.svg" alt="" width={28} height={28} /> {APP_NAME}
         </div>
         <nav>
           {nav.map((n) => (

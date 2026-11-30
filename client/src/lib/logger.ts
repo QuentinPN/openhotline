@@ -1,4 +1,5 @@
 import { apiBase, getSession } from './api';
+import { ANDROID_BRIDGE } from './native';
 
 /**
  * Journal technique de l'appli : console du navigateur + envoi au serveur (fichier clients.log),
@@ -10,7 +11,7 @@ type Entry = { t: string; level: Level; msg: string; data?: Record<string, unkno
 
 const ORDER: Record<Level, number> = { trace: 10, debug: 20, info: 30, warn: 40, error: 50 };
 const SOURCE =
-  'OpenHotlineAndroid' in window ? 'android' : '__TAURI__' in window ? 'windows' : 'web';
+  ANDROID_BRIDGE in window ? 'android' : '__TAURI__' in window ? 'windows' : 'web';
 
 let minLevel: Level = 'info';
 const queue: Entry[] = [];

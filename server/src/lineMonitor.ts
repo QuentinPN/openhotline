@@ -1,4 +1,5 @@
 import type { AmiClient, AmiMessage } from './ami.js';
+import { APP_NAME } from './brand.js';
 import { sendMail, smtpConfigured } from './mailer.js';
 import { realtime } from './realtime.js';
 import { getSettings } from './settings.js';
@@ -87,7 +88,7 @@ export class LineMonitor {
     try {
       await sendMail({
         to: alertEmails,
-        subject: ok ? 'OpenHotline : la ligne de la hotline est rétablie' : '⚠ OpenHotline : la ligne de la hotline ne reçoit plus d’appels',
+        subject: ok ? `${APP_NAME} : la ligne de la hotline est rétablie` : `⚠ ${APP_NAME} : la ligne de la hotline ne reçoit plus d’appels`,
         html: ok
           ? `<p>La ligne OVH de la hotline est de nouveau inscrite depuis le ${when}. Les appels arrivent normalement.</p>`
           : `<p><strong>La ligne OVH de la hotline n'est plus inscrite depuis le ${when}</strong> : les appels n'arrivent plus.</p>

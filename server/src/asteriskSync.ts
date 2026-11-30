@@ -1,6 +1,7 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AmiClient } from './ami.js';
+import { APP_NAME } from './brand.js';
 import { config } from './config.js';
 import { pool } from './db.js';
 import { moduleLog } from './log.js';
@@ -59,7 +60,7 @@ password=${a.sip_password}
   await mkdir(config.asteriskGeneratedDir, { recursive: true });
   // Écriture atomique (tmp + rename) : Asterisk ne lit jamais un fichier tronqué
   const file = path.join(config.asteriskGeneratedDir, 'pjsip_agents.conf');
-  await writeFile(`${file}.tmp`, `; Généré par l'API OpenHotline - ne pas modifier\n${conf}`);
+  await writeFile(`${file}.tmp`, `; Généré par l'API ${APP_NAME} - ne pas modifier\n${conf}`);
   await rename(`${file}.tmp`, file);
 
   if (ami.connected) {

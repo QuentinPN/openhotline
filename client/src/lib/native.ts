@@ -13,4 +13,7 @@ type AndroidBridge = {
   passkeyGet?(requestId: string, optionsJson: string): void;
 };
 
-export const android: AndroidBridge | undefined = (window as unknown as { OpenHotlineAndroid?: AndroidBridge }).OpenHotlineAndroid;
+/** Nom de l'objet injecté par l'appli Android dans le WebView (cf. mobile/android) */
+export const ANDROID_BRIDGE = 'OpenHotlineAndroid';
+
+export const android: AndroidBridge | undefined = (window as unknown as Record<string, AndroidBridge | undefined>)[ANDROID_BRIDGE];

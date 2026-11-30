@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
+import { APP_NAME } from '../lib/brand';
 import { isMfaRequired, login, loginTotp, passkeyLoginOptions, passkeyLoginVerify, type AuthSession } from '../lib/api';
 import { logger } from '../lib/logger';
 import { android } from '../lib/native';
@@ -103,7 +104,7 @@ export function Login({ onLogin }: { onLogin: (s: AuthSession) => void }) {
     <div className="login">
       <form className="login-card" onSubmit={submit}>
         <img src="/icon.svg" alt="" width={48} height={48} />
-        <h1>OpenHotline</h1>
+        <h1>{APP_NAME}</h1>
         <p className="muted">Connectez-vous pour recevoir les appels de la hotline.</p>
         <label>
           Identifiant

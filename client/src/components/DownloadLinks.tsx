@@ -1,5 +1,6 @@
 import { Download } from 'lucide-react';
 import { android } from '../lib/native';
+import { DOWNLOADS } from '../lib/brand';
 
 const inDesktopApp = '__TAURI__' in window;
 
@@ -14,9 +15,9 @@ export function DownloadLinks() {
     <div className="downloads">
       <span className="muted">Installer l'appli :</span>
       {!isAndroidPhone && (
-        <a href="/telechargements/OpenHotline-Setup.exe"><Download size={14} /> Windows</a>
+        <a href={DOWNLOADS.windows}><Download size={14} /> Windows</a>
       )}
-      <a href="/telechargements/OpenHotline.apk"><Download size={14} /> Android</a>
+      <a href={DOWNLOADS.android}><Download size={14} /> Android</a>
     </div>
   );
 }
