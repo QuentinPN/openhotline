@@ -8,6 +8,7 @@ const LEVEL_NAME: Record<number, string> = { 10: 'trace', 20: 'debug', 30: 'info
 
 const MAX_ENTRIES = 500; // plafond par requête (le client envoie des lots de 300 max)
 const MAX_DATA_CHARS = 4000;
+const MAX_TIME_CHARS = 40; // horodatage client (ISO) : au-delà, tronqué
 
 type ClientEntry = { t: string; level: string; msg: string; data?: Record<string, unknown> };
 
@@ -44,9 +45,9 @@ export async function logRoutes(app: FastifyInstance) {
     if (!Array.isArray(entries)) return reply.code(400).send({ error: 'entries doit être un tableau' });
     for (const e of entries.slice(0, MAX_ENTRIES)) {
       if (!e || typeof e !== 'object') continue;
-      const level = LEVEL_NUM[e.level] ? e.level : 'info';
+      const level = typeof e.level === 'string' && Object.hasOwn(LEVEL_NUM, e.level) ? e.level : 'info';
       (clientLogger as any)[level](
-        { agent: req.user.username, source: String(source).slice(0, 20), device: String(device).slice(0, 200), clientTime: e.t, data: clientData(e.data) },
+        { agent: req.user.username, source: String(source).slice(0, 20), device: String(device).slice(0, 200), clientTime: typeof e.t === 'string' ? e.t.slice(0, MAX_TIME_CHARS) : undefined, data: clientData(e.data) },
         String(e.msg ?? '').slice(0, 2000),
       );
     }

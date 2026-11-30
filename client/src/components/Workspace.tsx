@@ -81,7 +81,10 @@ export function Workspace({ session, onLogout }: { session: AuthSession; onLogou
       e.preventDefault();
       e.returnValue = '';
     };
-    const onPageHide = () => void sp.hangup();
+    // persisted : page mise en bfcache (pas déchargée), l'appel doit continuer
+    const onPageHide = (e: PageTransitionEvent) => {
+      if (!e.persisted) void sp.hangup();
+    };
     window.addEventListener('beforeunload', onBeforeUnload);
     window.addEventListener('pagehide', onPageHide);
     return () => {

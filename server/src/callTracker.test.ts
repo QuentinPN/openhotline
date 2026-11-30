@@ -125,6 +125,21 @@ describe('CallTracker', () => {
     }
   });
 
+  it('retryFinalize : l’échec d’un appel n’interrompt pas les suivants', async () => {
+    const t = new CallTracker(ami as any) as any;
+    t.live.set('A', { id: 1 });
+    t.live.set('B', { id: 2 });
+    t.finalizeFailed.add('A');
+    t.finalizeFailed.add('B');
+    const vus: string[] = [];
+    t.finalize = async (id: string) => {
+      vus.push(id);
+      if (id === 'A') throw new Error('db down');
+    };
+    await t.retryFinalize();
+    assert.deepEqual(vus, ['A', 'B']);
+  });
+
   it('timer périodique : un appel en cours jamais finalisé en échec n’est pas terminé', async () => {
     mock.timers.enable({ apis: ['setInterval'] });
     try {

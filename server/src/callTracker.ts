@@ -101,8 +101,13 @@ export class CallTracker {
   private async retryFinalize() {
     for (const linkedid of [...this.finalizeFailed]) {
       const call = this.live.get(linkedid);
-      if (call) await this.finalize(linkedid, call); // en cas d'échec, reste dans finalizeFailed
-      this.finalizeFailed.delete(linkedid);
+      try {
+        if (call) await this.finalize(linkedid, call);
+        this.finalizeFailed.delete(linkedid);
+      } catch (err) {
+        // reste dans finalizeFailed (retenté au prochain tick) ; les appels suivants sont traités
+        log.error('Échec de la finalisation retentée', { error: String((err as Error)?.stack ?? err), linkedid });
+      }
     }
   }
 

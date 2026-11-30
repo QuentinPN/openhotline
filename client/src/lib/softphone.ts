@@ -184,14 +184,14 @@ export class Softphone {
               logger.warn('Appel sortant refusé', { number: target, code, reason: res.message.reasonPhrase });
               this.set({ error: sipStatusMessage(code) });
             }
-            this.end();
+            this.end(inviter);
           },
         },
       })
       .catch((e) => {
         logger.error('Appel sortant impossible', { number: target, error: String(e) });
         this.set({ error: callErrorMessage(e) });
-        this.end();
+        this.end(inviter);
       });
   }
 
@@ -304,12 +304,14 @@ export class Softphone {
       } else if (s === SessionState.Terminated) {
         logger.info('Appel terminé');
         stopWatch();
-        this.end();
+        this.end(session);
       }
     });
   }
 
-  private end() {
+  // `from` : session d'origine ; ignoré si un autre appel l'a remplacée entre-temps
+  private end(from?: Session) {
+    if (from && this.session !== from) return;
     this.session = null;
     this.controlBusy = false;
     this.audio.srcObject = null;
