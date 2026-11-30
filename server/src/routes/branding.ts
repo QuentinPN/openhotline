@@ -68,8 +68,11 @@ export async function brandingRoutes(app: FastifyInstance) {
     const body = req.body;
     const image = Buffer.isBuffer(body) ? sniffImage(body) : null;
     if (!Buffer.isBuffer(body) || !image) return reply.code(400).send({ error: NOT_AN_IMAGE });
-    await replaceFile(logoPath(), (tmp) => writeFile(tmp, body));
-    await saveBranding({ logo: { ...image, v: createHash('sha256').update(body).digest('hex').slice(0, 16) } });
+    // Enregistrement en base avant le renommage : si elle échoue, l'ancien logo reste en place avec ses type/version
+    await replaceFile(logoPath(), async (tmp) => {
+      await writeFile(tmp, body);
+      await saveBranding({ logo: { ...image, v: createHash('sha256').update(body).digest('hex').slice(0, 16) } });
+    });
     req.log.info({ mod: 'settings', agent: req.user.username }, 'Logo remplacé');
     return broadcast();
   });

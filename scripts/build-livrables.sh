@@ -17,6 +17,13 @@ mkdir -p livrables
 
 DEFAULT_NAME=OpenHotline # nom de desktop/src-tauri/tauri.conf.json (productName) et de mobile/android (app_name)
 NAME="${BRAND_NAME:-$DEFAULT_NAME}"
+# Même règle que le serveur (server/src/branding.ts) : 1 à 40 caractères, sans caractère de contrôle ni « \ »
+case "$NAME" in *[[:cntrl:]]*|*'\'*) echo "BRAND_NAME : caractères de contrôle et « \ » interdits" >&2; exit 1 ;; esac
+[ "${#NAME}" -ge 1 ] && [ "${#NAME}" -le 40 ] || { echo "BRAND_NAME : entre 1 et 40 caractères" >&2; exit 1; }
+# Échappement du nom, une fonction par format de sortie
+esc_html() { perl -e '($n = $ARGV[0]) =~ s/&/&amp;/g; $n =~ s/</&lt;/g; $n =~ s/>/&gt;/g; $n =~ s/"/&quot;/g; $n =~ s/\x27/&#39;/g; print $n' -- "$1"; }
+esc_android() { perl -e '($n = $ARGV[0]) =~ s/&/&amp;/g; $n =~ s/</&lt;/g; $n =~ s/>/&gt;/g; $n =~ s/(["\x27])/\\$1/g; $n =~ s/^([@?])/\\$1/; print $n' -- "$1"; }
+esc_json() { node -p 'JSON.stringify(process.argv[1])' -- "$1"; }
 [ -z "$ICON" ] || [ -f "$ICON" ] || { echo "BRAND_ICON introuvable : $BRAND_ICON" >&2; exit 1; }
 # Chemins passés à Tauri et Gradle (outils Windows) : forme C:/...
 winpath() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
@@ -30,7 +37,7 @@ if [ -n "${BRAND_NAME:-}$ICON" ]; then
   echo "==> Marque du build : $NAME${ICON:+, icône $ICON}"
   BRAND_DIR="$(mktemp -d)"
   trap 'rm -rf "$BRAND_DIR"' EXIT
-  export BRAND_NAME="$NAME" DEFAULT_NAME
+  export DEFAULT_NAME BRAND_HTML="$(esc_html "$NAME")"
 
   # Pages locales de configuration du serveur (avant connexion) : copies avec le nom et le logo de la marque.
   # « OpenHotlineAndroid » (passerelle JavaScript, nom technique) n'est pas touché.
@@ -45,12 +52,11 @@ if [ -n "${BRAND_NAME:-}$ICON" ]; then
   fi
   export LOGO
   for page in "$BRAND_DIR/setup/index.html" "$BRAND_DIR/android/assets/setup.html"; do
-    perl -pi -e 'BEGIN { ($n = $ENV{BRAND_NAME}) =~ s/&/&amp;/g; $n =~ s/</&lt;/g; $n =~ s/>/&gt;/g }
-                 s/\Q$ENV{DEFAULT_NAME}\E(?!Android)/$n/g; s/src="icon\.svg"/src="$ENV{LOGO}"/g' "$page"
+    perl -pi -e 's/\Q$ENV{DEFAULT_NAME}\E(?!Android)/$ENV{BRAND_HTML}/g; s/src="icon\.svg"/src="$ENV{LOGO}"/g' "$page"
   done
   # Android : nom de l'appli (ressource app_name)
-  perl -e '($n = $ENV{BRAND_NAME}) =~ s/&/&amp;/g; $n =~ s/</&lt;/g; $n =~ s/'\''/\\'\''/g; $n =~ s/"/\\"/g;
-           print qq{<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">$n</string>\n</resources>\n}' \
+  # formatted="false" : « % » littéral (sans lui, aapt le prend pour un format)
+  printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name" formatted="false">%s</string>\n</resources>\n' "$(esc_android "$NAME")" \
     > "$BRAND_DIR/android/res/values/strings.xml"
 
   BUNDLE_ICONS='"icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"'
@@ -61,7 +67,7 @@ if [ -n "${BRAND_NAME:-}$ICON" ]; then
     BUNDLE_ICONS="\"$I/32x32.png\", \"$I/128x128.png\", \"$I/128x128@2x.png\", \"$I/icon.ico\""
   fi
   # Surcharge de desktop/src-tauri/tauri.conf.json pour ce build (fusion JSON, cf. « tauri build --config »)
-  NAME_JSON="$(node -p 'JSON.stringify(process.env.BRAND_NAME)')"
+  NAME_JSON="$(esc_json "$NAME")"
   cat > "$BRAND_DIR/tauri.brand.json" <<JSON
 {
   "productName": $NAME_JSON,

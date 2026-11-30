@@ -32,7 +32,17 @@ function store(key: string, value: unknown) {
 }
 
 const storedMode = readStored<ColorMode>(MODE_KEY);
-let branding: Branding = { ...DEFAULT_BRANDING, ...readStored<Partial<Branding>>(BRANDING_KEY) };
+/** Marque stockée utilisable telle quelle (forme vérifiée) ; sinon ignorée. */
+const isBranding = (b: unknown): b is Branding => {
+  const o = b as Record<string, unknown> | null;
+  return (
+    !!o && typeof o === 'object' &&
+    typeof o.name === 'string' && !!o.name && typeof o.slug === 'string' && typeof o.preset === 'string' &&
+    (o.accent === null || typeof o.accent === 'string') && (o.logoUrl === null || typeof o.logoUrl === 'string')
+  );
+};
+const storedBranding = readStored<unknown>(BRANDING_KEY);
+let branding: Branding = isBranding(storedBranding) ? storedBranding : DEFAULT_BRANDING;
 let mode: ColorMode = storedMode === 'light' || storedMode === 'dark' ? storedMode : 'system';
 
 const listeners = new Set<() => void>();
