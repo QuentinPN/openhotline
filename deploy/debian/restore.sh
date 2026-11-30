@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Restaure une sauvegarde OpenHotline (base, audio, openhotline.env, config Asterisk générée).
+# À lancer sur un serveur où install.sh a déjà été exécuté, avec le même domaine / la même IP :
+#   sudo bash /srv/openhotline/deploy/debian/restore.sh /var/backups/openhotline/openhotline-AAAA-MM-JJ.tar.gz
+set -euo pipefail
+ARCHIVE=${1:?Usage : restore.sh <archive openhotline-AAAA-MM-JJ.tar.gz>}
+[ "$(id -u)" -eq 0 ] || { echo "À lancer en root."; exit 1; }
+[ -f "$ARCHIVE" ] || { echo "Archive introuvable : $ARCHIVE"; exit 1; }
+
+umask 077
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+DUMP=$WORK/base.dump
+
+# Validation complète AVANT tout arrêt de service
+tar -tzf "$ARCHIVE" >/dev/null || { echo "Archive illisible : $ARCHIVE"; exit 1; }
+tar -xzOf "$ARCHIVE" base.dump > "$DUMP" 2>/dev/null || { echo "Archive invalide (base.dump absent)."; exit 1; }
+runuser -u postgres -- pg_restore -l < "$DUMP" >/dev/null || { echo "base.dump illisible (pg_restore -l a échoué)."; exit 1; }
+tar -xzOf "$ARCHIVE" etc/openhotline/openhotline.env > "$WORK/openhotline.env" 2>/dev/null || { echo "Archive invalide (openhotline.env absent)."; exit 1; }
+DB_PASSWORD=$(. "$WORK/openhotline.env"; printf '%s' "${DB_PASSWORD:?DB_PASSWORD absent de openhotline.env}")
+
+echo "ATTENTION : la base, les messages vocaux, les annonces, openhotline.env et la config Asterisk"
+echo "actuels seront ÉCRASÉS par le contenu de $ARCHIVE."
+read -r -p "Tapez RESTAURER pour continuer : " CONFIRM </dev/tty
+[ "$CONFIRM" = "RESTAURER" ] || { echo "Annulé."; exit 1; }
+
+# Si la base échoue (restauration en une transaction : l'ancienne base reste intacte), on relance l'API
+trap 'echo "ÉCHEC de la restauration de la base ; ancienne base conservée, redémarrage de l API. Corrigez puis relancez restore.sh."; systemctl start openhotline-api || true; rm -rf "$WORK"' ERR
+systemctl stop openhotline-api
+runuser -u postgres -- pg_restore --single-transaction --clean --if-exists -d openhotline < "$DUMP"
+trap 'echo "ÉCHEC après la restauration de la base : l API reste arrêtée. Relancez restore.sh avec la même archive."; rm -rf "$WORK"' ERR
+
+# Fichiers : seuls les chemins archivés sont écrits ; les dossiers parents existants ne sont pas modifiés
+tar -xzpf "$ARCHIVE" -C / --no-overwrite-dir --exclude=base.dump
+# Le mot de passe du rôle PostgreSQL doit correspondre au openhotline.env restauré
+printf "ALTER ROLE openhotline PASSWORD :'pw';\n" | runuser -u postgres -- psql -q -v ON_ERROR_STOP=1 -v pw="$DB_PASSWORD"
+
+systemctl restart asterisk openhotline-api
+echo "Restauration terminée. Vérifiez : systemctl status openhotline-api asterisk"

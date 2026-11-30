@@ -97,6 +97,10 @@ WEBAUTHN_ORIGIN='https://$DOMAIN'
 # SMTP_USER='hotline@votresociete.fr'
 # SMTP_PASSWORD='...'
 # SMTP_FROM='Hotline <hotline@votresociete.fr>'
+
+# Copie hors machine de la sauvegarde quotidienne (facultatif) : cible rsync, clé SSH de root à prévoir
+# (ssh-keygen puis ssh-copy-id utilisateur@hote). Erreurs : journalctl -t openhotline-backup
+# BACKUP_REMOTE='utilisateur@hote:/chemin/'
 EOF
   chmod 640 "$ENV_FILE"
 fi
@@ -223,18 +227,44 @@ install -d -o openhotline -g openhotline -m 750 /var/log/openhotline
 install -m 644 "$APP_DIR/deploy/debian/logrotate-openhotline" /etc/logrotate.d/openhotline
 
 # ------------------------------------------------------------------ Sauvegarde quotidienne
-log "Sauvegarde quotidienne (base + messages vocaux + annonces, 14 jours)"
+log "Sauvegarde quotidienne (base, audio, configuration et secrets, 14 jours)"
 cat > /etc/cron.daily/openhotline-backup <<'EOF'
 #!/bin/sh
-# Sauvegarde OpenHotline : /var/backups/openhotline (14 jours). À copier aussi hors du serveur !
+# Sauvegarde OpenHotline : /var/backups/openhotline/openhotline-AAAA-MM-JJ.tar.gz (14 jours).
+# Contient openhotline.env (secrets) : archive en 600, dossier en 700. Restauration : restore.sh.
+# Copie hors machine : définir BACKUP_REMOTE (cible rsync) dans /etc/openhotline/openhotline.env.
 set -e
 cd /
+umask 077
 DIR=/var/backups/openhotline
 DAY=$(date +%F)
 mkdir -p "$DIR" && chmod 700 "$DIR"
-runuser -u postgres -- pg_dump -Fc openhotline > "$DIR/base-$DAY.dump"
-tar -czf "$DIR/audio-$DAY.tar.gz" -C / var/spool/asterisk/openhotline-voicemail var/lib/asterisk/sounds/openhotline 2>/dev/null || true
+STAGE=$(mktemp -d -p "$DIR")
+trap 'rm -rf "$STAGE"' EXIT
+runuser -u postgres -- pg_dump -Fc openhotline > "$STAGE/base.dump"
+# Seuls les chemins existants sont archivés (relatifs à /)
+PATHS=""
+for P in etc/openhotline/openhotline.env etc/asterisk/generated var/spool/asterisk/openhotline-voicemail var/lib/asterisk/sounds/openhotline; do
+  [ -e "/$P" ] && PATHS="$PATHS $P"
+done
+# tar code 1 = fichier modifié pendant la lecture (messagerie vocale) : toléré ; >= 2 : échec
+tar -czf "$STAGE/archive.tgz" -C / $PATHS -C "$STAGE" base.dump || [ $? -eq 1 ]
+chmod 600 "$STAGE/archive.tgz"
+mv "$STAGE/archive.tgz" "$DIR/openhotline-$DAY.tar.gz"
+# Le dump en clair ne doit pas partir dans la copie hors machine ; on purge aussi d'éventuels dossiers orphelins
+rm -rf "$STAGE"
 find "$DIR" -type f -mtime +14 -delete
+find "$DIR" -mindepth 1 -maxdepth 1 -type d -name 'tmp.*' -mtime +1 -exec rm -rf {} +
+
+# Copie hors machine facultative : un échec est journalisé sans faire échouer la sauvegarde locale
+BACKUP_REMOTE=$(. /etc/openhotline/openhotline.env; printf '%s' "${BACKUP_REMOTE:-}") || true
+if [ -n "$BACKUP_REMOTE" ]; then
+  if timeout 3600 rsync -a -e "ssh -o BatchMode=yes -o ConnectTimeout=20" "$DIR/" "$BACKUP_REMOTE"; then
+    logger -t openhotline-backup "Copie hors machine réussie vers $BACKUP_REMOTE"
+  else
+    logger -t openhotline-backup -p user.err "ECHEC de la copie hors machine vers $BACKUP_REMOTE"
+  fi
+fi
 EOF
 chmod 755 /etc/cron.daily/openhotline-backup
 
