@@ -5,3 +5,6 @@ server/asterisk-generated/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 server/data/
+# Applis compilées (scripts/build-livrables.sh) : publiées dans les releases GitHub, jamais suivies par Git
+livrables/*
+!livrables/README.md

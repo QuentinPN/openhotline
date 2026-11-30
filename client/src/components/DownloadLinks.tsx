@@ -5,7 +5,7 @@ import { DOWNLOADS } from '../lib/brand';
 const inDesktopApp = '__TAURI__' in window;
 
 /**
- * Liens vers les applis servies par le serveur (dossier livrables/, cf. nginx).
+ * Liens vers les applis Windows et Android (cf. DOWNLOADS).
  * Masqués quand on est déjà dans l'appli correspondante.
  */
 export function DownloadLinks() {

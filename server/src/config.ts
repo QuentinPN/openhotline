@@ -111,6 +111,12 @@ export const config = {
   logDir: env('LOG_DIR', './data/logs'),
   logLevel: env('LOG_LEVEL', 'info'),
   ffmpegPath: env('FFMPEG_PATH', 'ffmpeg'),
+  // Applis Windows et Android (routes/downloads.ts) : servies depuis DOWNLOADS_DIR si présentes (ex. applis à la
+  // marque), sinon redirection vers RELEASES_URL (vide : dernière release GitHub du projet)
+  downloads: {
+    dir: env('DOWNLOADS_DIR', '../livrables'),
+    releasesUrl: (env('RELEASES_URL', '') || 'https://github.com/quentinpn/openhotline/releases/latest/download').replace(/\/+$/, ''),
+  },
   // Envoi des rapports mensuels par e-mail (facultatif : sans SMTP_HOST, pas d'envoi)
   smtp: {
     host: env('SMTP_HOST', ''),

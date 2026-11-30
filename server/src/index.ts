@@ -18,6 +18,7 @@ import { activeAgent, authRoutes, hashPassword, randomSecret } from './routes/au
 import { callRoutes } from './routes/calls.js';
 import { companyRoutes } from './routes/companies.js';
 import { contactRoutes } from './routes/contacts.js';
+import { downloadRoutes } from './routes/downloads.js';
 import { importRoutes } from './routes/import.js';
 import { internalRoutes } from './routes/internal.js';
 import { LineMonitor } from './lineMonitor.js';
@@ -110,6 +111,7 @@ await app.register(companyRoutes);
 await app.register(reportRoutes);
 await app.register(importRoutes);
 await app.register(logRoutes);
+await app.register(downloadRoutes);
 
 // Base injoignable au démarrage (PostgreSQL qui démarre ou redémarre) : nouvelles tentatives, attente croissante bornée à 30 s,
 // puis abandon (~4 min) pour que systemd / Docker voient l'échec (schema.sql cassé = erreur permanente)
