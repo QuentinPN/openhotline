@@ -26,33 +26,50 @@ cd mobile/android
 ./gradlew assembleRelease
 ```
 
-L'APK est produit dans `app/build/outputs/apk/release/app-release.apk`. Le script `scripts/build-livrables.sh` le copie dans `livrables/OpenHotline.apk`, d'où le serveur le propose au téléchargement.
+L'APK est produit dans `app/build/outputs/apk/release/app-release.apk`. Le script `scripts/build-livrables.sh` le copie dans `livrables/OpenHotline.apk`, d'où le serveur le propose au téléchargement. Sans ce fichier, le serveur renvoie vers l'APK de la dernière release GitHub (voir le README principal).
 
 ## Clé de signature : à conserver précieusement
 
-Android n'installe une mise à jour que si elle est signée avec **la même clé** que la version déjà installée. La clé de la société est le fichier `openhotline-release.jks`, accompagné de `keystore.properties` qui contient son mot de passe. Ces deux fichiers sont exclus de Git.
+Android n'installe une mise à jour que si elle est signée avec **la même clé** que la version déjà installée, et pour le même identifiant d'appli.
 
-- **Sauvegardez-les** dans le gestionnaire de mots de passe de l'entreprise.
+**Applis standard (releases du projet).** Elles sont signées avec la clé du projet, `openhotline-release.jks` (alias `openhotline`, certificat `CN=OpenHotline`, RSA 4096, valable 30 ans), décrite par `keystore.properties` qui contient son mot de passe. Les deux fichiers sont dans `mobile/android/`, exclus de Git (`*.jks`, `keystore*.properties`).
+
+- **Sauvegardez-les** hors de la machine de build (gestionnaire de mots de passe).
 - Si la clé est perdue, chaque utilisateur devra désinstaller puis réinstaller l'appli.
+- Les APK signés avant le changement de nom (certificat `CN=TrustCall`) ne se mettent pas à jour vers ceux signés avec cette clé : désinstaller, puis installer.
 
-Pour créer une nouvelle clé :
+**Build personnalisé (votre propre clé).** Une appli à la marque (`BRAND_ID`, voir le README principal) se signe avec votre clé, jamais avec celle du projet. Créez-la une fois et gardez-la pour toutes les mises à jour :
 
 ```bash
-keytool -genkeypair -keystore openhotline-release.jks -alias openhotline -keyalg RSA -keysize 4096 -validity 36500
+keytool -genkeypair -keystore ma-hotline.jks -storetype PKCS12 -alias ma-hotline -keyalg RSA -keysize 4096 -validity 10958 -dname "CN=Ma Hotline"
 ```
 
-Ensuite, créez `keystore.properties` sur ce modèle :
+Puis un fichier `.properties` sur ce modèle (`storeFile` est relatif au dossier de ce fichier ; avec PKCS12, les deux mots de passe sont identiques) :
 
 ```properties
-storeFile=openhotline-release.jks
+storeFile=ma-hotline.jks
 storePassword=...
-keyAlias=openhotline
+keyAlias=ma-hotline
 keyPassword=...
 ```
 
+Indiquez-le au build, ou nommez-le `mobile/android/keystore.properties` :
+
+```bash
+KEYSTORE_PROPERTIES=chemin/vers/ma-hotline.properties BRAND_NAME="Ma Hotline" BRAND_ID=fr.exemple.hotline bash scripts/build-livrables.sh
+```
+
+```bash
+./gradlew assembleRelease -PkeystoreProperties=chemin/vers/ma-hotline.properties
+```
+
+Sans fichier de clé, l'APK est signé avec la clé de debug d'Android Studio (tests seulement).
+
+**Passkeys dans l'appli.** Le serveur doit connaître l'identifiant de l'appli et l'empreinte SHA-256 de son certificat : `ANDROID_PACKAGE` et `ANDROID_CERT_SHA256` (voir `.env.example`). Empreinte : `keytool -list -v -keystore ma-hotline.jks`, ou `apksigner verify --print-certs OpenHotline.apk`.
+
 ## Installation sur un téléphone
 
-1. Sur le téléphone, ouvrir `https://VOTRE-DOMAINE/telechargements/OpenHotline.apk` et autoriser l'installation d'applis de source inconnue.
+1. Sur le téléphone, ouvrir la page de connexion de la hotline et toucher *Installer l'appli : Android* (`https://VOTRE-DOMAINE/api/telechargements/android`), puis autoriser l'installation d'applis de source inconnue.
 2. Ouvrir OpenHotline, saisir l'adresse du serveur, puis se connecter.
 3. Accepter les demandes qui suivent, sinon le téléphone ne sonnera pas quand il est verrouillé :
    - **Micro** et **Notifications** ;
